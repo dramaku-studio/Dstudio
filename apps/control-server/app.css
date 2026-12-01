@@ -161,3 +161,8 @@ body.signed-out main{max-width:680px;margin:auto}
 .credit-table :is(th,td){padding:.55rem;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #credit-admin summary{cursor:pointer;padding:.8rem 0}
 @media(max-width:900px){.credit-form{grid-template-columns:1fr}}
+
+/* Toggle lihat/sembunyikan password: tombol kecil di samping kolom. */
+.password-field{display:flex;gap:8px;align-items:center}
+.password-field input{flex:1;min-width:0}
+.password-field .password-toggle{flex:none;white-space:nowrap}

@@ -728,6 +728,21 @@ $('tts-attach').addEventListener('click',async()=>{
 
 $('sd-test').addEventListener('click',async()=>{const b=$('sd-test');b.disabled=true;try{const result=await api('/api/video/test',{method:'POST',body:sdInput()});$('sd-request').textContent=JSON.stringify({checks:result.checks,mode:result.plan.mode,model:result.plan.model,missingPublicReferences:result.plan.missingReferences.length,outboundRequests:0,paidCalls:0,liveVerified:false},null,2);sdText('sd-plan-status','LULUS TES LOKAL · 0 request provider · belum menghasilkan video AI.'+(result.plan.missingReferences.length?' Referensi dapat dipakai lokal; jalur live kelak membutuhkan alamat publik/aset Hubmodel.':''));}catch(e){sdText('sd-plan-status',studioError(e));}finally{b.disabled=false;}});
 
+// Toggle lihat/sembunyikan password (login + Ganti Password). Satu tombol per
+// kolom; hanya mengubah type input di browser, tanpa menyimpan apa pun.
+function bindPasswordToggle(button){
+ const input=$(button.dataset.togglePassword);
+ if(!input||!button)return;
+ button.addEventListener('click',()=>{
+  const show=input.type==='password';
+  input.type=show?'text':'password';
+  button.textContent=show?'Sembunyikan':'Lihat';
+  button.setAttribute('aria-pressed',String(show));
+  button.setAttribute('aria-label',show?'Sembunyikan password':'Lihat password');
+ });
+}
+document.querySelectorAll('[data-toggle-password]').forEach(bindPasswordToggle);
+
 $('change-password').addEventListener('submit',async event=>{
  event.preventDefault();
  const form=event.currentTarget,button=form.querySelector('button'),next=$('new-password').value;
