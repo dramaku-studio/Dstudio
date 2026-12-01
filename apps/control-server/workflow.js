@@ -810,6 +810,11 @@
       )
         return;
       status(paid ? "Hubmodel menyusun usulan…" : "Menyusun kerangka lokal…");
+      if (paid)
+        await window.dramasakuCredits?.authorize("/api/workflow/analyse", {
+          model: data.model,
+          consent: "I_ACCEPT_PROVIDER_CHARGES",
+        });
       apply(
         await api("/api/workflow/analyse", {
           method: "POST",
@@ -1170,6 +1175,11 @@
           )
         )
           return;
+        await window.dramasakuCredits?.authorize("/api/workflow/analyse", {
+          model: data.model,
+          operation: "qc",
+          consent: "I_ACCEPT_PROVIDER_CHARGES",
+        });
         apply(
           await api("/api/workflow/analyse", {
             method: "POST",

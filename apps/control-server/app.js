@@ -484,7 +484,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
    const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='dramasaku-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);
    if(j.assetId){const library=document.createElement('button');library.type='button';library.className='ghost';library.textContent='Buka Aset';library.onclick=()=>openView('assets');row.append(library);}
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
-   const attach=document.createElement('button');attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset.');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
+   const attach=document.createElement('button');attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset proyek (72 jam).');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
   else if(j.status==='download_pending'&&j.errorCode){const desc=document.createElement('small');desc.textContent=j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?`Alamat hasil ${j.resultHost||''} belum diizinkan; verifikasi domain CDN sebelum mengaktifkan unduhan.`:sdLiveError(j.errorCode);row.append(desc);}
   else if(j.status==='failed'){text.textContent=j.errorCode==='VIDEO_INVALID_PARAMETER'?'Gagal · Hubmodel menolak parameter permintaan':'Gagal di Hubmodel';}
   else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek Task Logs di Hubmodel; jangan klik Generate lagi.';row.append(desc);}
@@ -663,12 +663,28 @@ $('project-import-file').addEventListener('change',async()=>{
 });
 // Enable project actions once a real local operator session exists (not before authentication).
 const originalRefresh=refresh;
-refresh=async function(){await originalRefresh();const s=await api('/api/session');if(s.authenticated){$('project-preview').disabled=false;$('project-save').disabled=false;$('project-export').disabled=false;$('project-import').disabled=false;$('image-generate').disabled=false;$('motion-generate').disabled=false;$('storyboard-generate').disabled=false;await loadWorkspace();}};
+refresh=async function(){await originalRefresh();const s=await api('/api/session');if(s.authenticated){$('project-preview').disabled=false;$('project-save').disabled=false;$('project-export').disabled=false;$('project-import').disabled=false;$('image-generate').disabled=false;$('image-generate-ai').disabled=false;$('motion-generate').disabled=false;$('storyboard-generate').disabled=false;await loadWorkspace();}};
 $('image-from-plan').addEventListener('click',()=>{
  const p=activeWorkspace?.prompts?.find(p=>p.shotId===$('image-shot').value)||activeWorkspace?.prompts?.[0];if(!p){$('image-status').textContent='Prepare a project in Projects & Story first.';return;}
  $('image-prompt').value=p.prompt;$('image-shot').value=p.shotId;updatePromptCount('image-prompt');$('image-status').textContent='Deskripsi dari '+p.shotId+' siap disunting.';
 });
 $('image-to-video').addEventListener('click',()=>{transferVideoPrompt($('image-prompt').value,'image-status');});
+// Generate gambar AI via Hubmodel (gpt-image-2, Rp548/gambar): authorize()
+// menahan dana + konfirmasi biaya dulu, server settle setelah berhasil,
+// gagal = dana dilepas. Gambar tersimpan sebagai aset lokal.
+$('image-generate-ai').addEventListener('click',async()=>{
+ const button=$('image-generate-ai');button.disabled=true;
+ try{
+  const prompt=$('image-prompt').value.trim();
+  if(!prompt){sdText('image-status','Tulis deskripsi gambar dulu.');return;}
+  const body={input:{model:'gpt-image-2',prompt,size:'1024x1024',references:[]},consent:'I_ACCEPT_PROVIDER_CHARGES'};
+  await window.dramasakuCredits?.authorize('/api/images/generate',body);
+  await api('/api/images/generate',{method:'POST',body});
+  sdText('image-status','Gambar AI tersimpan di Aset. Biaya Rp548 tercatat di Pengelolaan Kredit.');
+  await sdRefresh();
+ }catch(e){sdText('image-status','Gambar AI belum dibuat: '+(window.dramasakuCredits?.error(e.message)||e.message));}
+ finally{button.disabled=false;}
+});
 
 function publicEventLabel(text){
  if(text.startsWith('Story +'))return 'Rencana karya disiapkan';
@@ -686,12 +702,13 @@ let ttsLastReady=null;
 function ttsInput(){return {provider:$('tts-provider').value,language:$('tts-language').value,voice:$('tts-voice').value,speed:Number($('tts-speed').value),text:$('tts-text').value};}
 function ttsMessage(message){$('tts-message').textContent=message;}
 async function ttsLoad(){
- const data=await api('/api/tts/status');const provider=$('tts-provider').value;
- const configuration=data.providers.find(p=>p.id===provider);
+ const data=await api('/api/tts/status');
  $('tts-generate').hidden=false;
  $('tts-generate').disabled=false;
- $('tts-output-note').textContent=configuration?.liveAvailable&&configuration?.configured?'Hasil suara akan muncul setelah berhasil dibuat.':'Hasilkan Suara membutuhkan penyedia TTS aktif dan kunci yang sesuai.';
- $('tts-key-message').textContent=configuration?.configured?'Kunci TTS tersimpan. Tidak ditampilkan kembali.':'Belum ada kunci untuk penyedia suara ini.';
+ // TTS live belum tersedia: tidak ada model TTS Hubmodel terverifikasi.
+ // Draf + pratinjau gratis tetap jalan; generate selalu ditolak server.
+ $('tts-output-note').textContent='TTS live belum tersedia: model TTS Hubmodel belum terverifikasi. Draf tetap bisa disimpan tanpa biaya.';
+ $('tts-key-message').textContent='Suara memakai kunci Hubmodel yang sama dari Kunci API. TTS live belum tersedia.';
  const container=$('tts-history');container.replaceChildren();
  if(!data.jobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada narasi tersimpan.';container.append(p);return;}
  for(const job of data.jobs){
@@ -726,24 +743,20 @@ function ttsShowAudio(id){
 $('tts-provider').addEventListener('change',()=>ttsLoad().catch(e=>ttsMessage(e.message)));
 $('tts-preview').addEventListener('click',async()=>{try{const info=await api('/api/tts/preview',{method:'POST',body:ttsInput()});ttsMessage(`Naskah valid · ${info.characters} karakter · ${info.voice} · Belum ada biaya.`);}catch(e){ttsMessage(`Periksa naskah: ${e.message}`);}});
 $('tts-draft').addEventListener('click',async()=>{try{await api('/api/tts/draft',{method:'POST',body:ttsInput()});ttsMessage('Draf suara berhasil disimpan. Tidak ada permintaan berbayar.');await ttsLoad();}catch(e){ttsMessage(`Tidak dapat menyimpan: ${e.message}`);}});
-$('tts-key-form').addEventListener('submit',async(event)=>{
- event.preventDefault();const slot='voice';const secret=$('tts-key').value;
- $('tts-key').value='';
- try{await api('/api/keys',{method:'POST',body:{slot,secret}});await ttsLoad();$('tts-key-message').textContent='Kunci berhasil disimpan secara terenkripsi. Belum ada biaya.';}catch(e){$('tts-key-message').textContent=`Gagal menyimpan: ${e.message}`;}
-});
 $('tts-generate').addEventListener('click',async()=>{
  const status=await api('/api/tts/status').catch(()=>null);const p=status?.providers?.find(x=>x.id===$('tts-provider').value);
- if(!p?.configured){ttsMessage('Simpan kunci TTS untuk penyedia yang dipilih terlebih dahulu. Key Video Hubmodel tidak berlaku otomatis untuk TTS.');return;}
- if(!p.liveAvailable){ttsMessage('TTS live belum aktif atau kemampuan penyedia belum diverifikasi. Draf dapat disimpan tanpa biaya.');return;}
+ if(!p?.liveAvailable){ttsMessage('TTS live belum tersedia: model TTS Hubmodel belum terverifikasi. Draf dapat disimpan tanpa biaya.');return;}
  if(status.usedToday>=status.maxDaily){ttsMessage('Batas tes TTS lokal hari ini tercapai. Jangan mengulang permintaan yang statusnya belum pasti.');return;}
  try{await api('/api/tts/preview',{method:'POST',body:ttsInput()});}catch(e){ttsMessage(`Periksa naskah: ${e.message}`);return;}
- if(!confirm('Ini akan membuat SATU request TTS berbayar. Biaya mengikuti provider. Lanjutkan?'))return;
  $('tts-generate').disabled=true;
- try{const r=await api('/api/tts/generate',{method:'POST',body:{input:ttsInput(),consent:'I_ACCEPT_PROVIDER_CHARGES'}});
+ try{
+  try{await window.dramasakuCredits?.authorize('/api/tts/generate',{input:ttsInput(),consent:'I_ACCEPT_PROVIDER_CHARGES'});}
+  catch(e){ttsMessage(e.message==='CREDIT_RATE_MISSING'?'TTS belum punya estimasi biaya — TTS live belum tersedia. Draf dapat disimpan tanpa biaya.':'TTS ditolak: '+e.message);return;}
+  const r=await api('/api/tts/generate',{method:'POST',body:{input:ttsInput(),consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   if(r.job.status==='ready'){ttsShowAudio(r.job.id);ttsMessage('Narasi selesai dan siap diputar.');}
   else ttsMessage(`Status: ${r.job.status}. Jangan ulang request bila hasilnya belum pasti; cek dashboard provider.`);
   await ttsLoad();
- }catch(e){ttsMessage(`TTS ditolak: ${e.message}`);}finally{$('tts-generate').disabled=false;}
+ }catch(e){ttsMessage(e.message==='TTS_PROVIDER_UNVERIFIED'?'TTS live belum tersedia: model TTS Hubmodel belum terverifikasi. Draf dapat disimpan tanpa biaya.':`TTS ditolak: ${e.message}`);}finally{$('tts-generate').disabled=false;}
 });
 $('tts-attach').addEventListener('click',async()=>{
  if(!ttsLastReady)return;

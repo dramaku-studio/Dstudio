@@ -148,6 +148,13 @@ export function openCredits(file) {
   }
   return {
     rates:()=>all('SELECT studio,provider,model,basis,block,cap FROM rates'),
+    // S1: tarif bawaan terverifikasi (INSERT OR IGNORE — tarif yang sudah
+    // diisi admin tidak pernah ditimpa). Gambar gpt-image-2 ¥0,2 ≈ Rp548
+    // (docs Hubmodel); workflow deepseek-v4-flash Rp1.000/job.
+    seedRates(){
+      run('INSERT OR IGNORE INTO rates VALUES(?,?,?,?,?,?,?)','image','hubmodel','gpt-image-2','request',1,548,null);
+      run('INSERT OR IGNORE INTO rates VALUES(?,?,?,?,?,?,?)','workflow','hubmodel','deepseek-v4-flash','request',1,1000,null);
+    },
     close:()=>db.close(), balance, statement, estimate, checkHold,
     canSend:job=>one('SELECT state FROM usage WHERE job=?',job)?.state==='pending',
     pendingVideo:()=>all("SELECT job FROM usage WHERE studio IN ('video','motion') AND state='pending'"),

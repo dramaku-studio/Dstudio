@@ -1,13 +1,18 @@
 /** Local TTS pilot. Paid POST strictly opt-in; no automatic retries or provider bypass.
- * In particular, a chat-compatible key does NOT prove its TTS endpoint is enabled.
+ * Hubmodel saja (1 Des 2026): dokumen resmi huatianli.cc/docs TIDAK punya
+ * endpoint/model TTS — jadi generate() selalu menolak TTS_PROVIDER_UNVERIFIED
+ * sampai ada model TTS Hubmodel terverifikasi. Draf + pratinjau gratis tetap
+ * jalan; jangan infer endpoint speech dari model chat.
  */
 import {mkdir,readFile,writeFile,rename,open,stat,lstat} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 
+// Satu-satunya provider: hubmodel. model/endpoint null — belum ada model TTS
+// Hubmodel terverifikasi, jadi tidak ada URL berbayar yang bisa dipanggil.
 const PROVIDERS={
- openai:{endpoint:'https://api.openai.com/v1/audio/speech',slot:'voice',model:'gpt-4o-mini-tts'},
+ hubmodel:{endpoint:null,slot:'voice',model:null},
 };
 const VOICES=['alloy','ash','ballad','coral','echo','fable','onyx','nova','sage','shimmer','verse'];
 const ID=/^[a-f0-9]{24}$/;
@@ -16,7 +21,7 @@ const fail=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const utcDay=()=>new Date().toISOString().slice(0,10);
 export function compileSpeechInput(input){
  if(!input||typeof input!=='object'||Array.isArray(input))throw fail('BAD_TTS_INPUT');
- const provider=input.provider??'openai';if(!PROVIDERS[provider])throw fail('TTS_PROVIDER_UNSUPPORTED');
+ const provider=input.provider??'hubmodel';if(!PROVIDERS[provider])throw fail('TTS_PROVIDER_UNSUPPORTED');
  const voice=input.voice??'coral';if(!VOICES.includes(voice))throw fail('TTS_VOICE_UNSUPPORTED');
  const language=input.language??'id';if(!['id','en'].includes(language))throw fail('TTS_LANGUAGE_UNSUPPORTED');
  const speed=input.speed??1;if(typeof speed!=='number'||!Number.isFinite(speed)||speed<0.5||speed>2)throw fail('TTS_SPEED_UNSUPPORTED');
@@ -28,19 +33,6 @@ export function compileSpeechInput(input){
  return {provider,voice,language,speed,model,requestHash:hash,characters:clean.length,payload:body};
 }
 
-async function readMp3Response(response,maxBytes=12*1024*1024){
- if(response.status!==200||!response.body)throw fail('TTS_PROVIDER_RESPONSE_UNCERTAIN',502);
- const mime=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
- if(!['audio/mpeg','audio/mp3','application/octet-stream'].includes(mime))throw fail('TTS_UNEXPECTED_CONTENT_TYPE',502);
- const length=response.headers.get('content-length');if(length && Number(length)>maxBytes)throw fail('TTS_AUDIO_TOO_LARGE',502);
- const reader=response.body.getReader();let total=0;const parts=[];
- try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>maxBytes)throw fail('TTS_AUDIO_TOO_LARGE',502);parts.push(Buffer.from(value));}}
- finally{reader.releaseLock();}
- const audio=Buffer.concat(parts,total);
- if(audio.length<64||!(audio.toString('ascii',0,3)==='ID3'||(audio[0]===0xff&&(audio[1]&0xe0)===0xe0)))throw fail('TTS_AUDIO_SIGNATURE_INVALID',502);
- return audio;
-}
-
 export function createLocalTtsEngine({root,loadApiKey,fetchImpl=fetch,enabled=false,capabilityVerified=false,maxDaily=1,clock=utcDay}={}){
  if(typeof root!=='string'||!root.trim()||typeof loadApiKey!=='function'||typeof fetchImpl!=='function')throw fail('TTS_CONFIG_INVALID');
  if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw fail('TTS_DAILY_CAP_INVALID');
@@ -50,7 +42,7 @@ export function createLocalTtsEngine({root,loadApiKey,fetchImpl=fetch,enabled=fa
  const save=async()=>{const temp=join(folder,`.tts-${randomBytes(6).toString('hex')}.tmp`);await writeFile(temp,JSON.stringify({version:1,entries}),{flag:'wx',mode:0o600});await rename(temp,index);};
  const ready=()=>{if(!loaded)throw fail('TTS_NOT_INITIALIZED',503);};
  const get=id=>{if(!ID.test(String(id)))throw fail('TTS_JOB_NOT_FOUND',404);const j=entries.find(x=>x.id===id);if(!j)throw fail('TTS_JOB_NOT_FOUND',404);return j;};
- const activeProvider=provider=>provider==='openai'&&capabilityVerified===true;
+ const activeProvider=provider=>false; // Tidak ada provider TTS terverifikasi (Hubmodel belum punya endpoint TTS).
  const liveAvailable=provider=>enabled===true&&activeProvider(provider);
  async function keyConfigured(provider){return !!(await loadApiKey(PROVIDERS[provider].slot));}
  return Object.freeze({
@@ -78,22 +70,11 @@ export function createLocalTtsEngine({root,loadApiKey,fetchImpl=fetch,enabled=fa
   },
   async exportDrafts(projectId){const out=[];for(const j of entries.filter(x=>x.status==='draft'&&x.hasDraftText&&x.projectId===projectId))out.push((await this.readDraft(j.id)).input);return out;},
   async generate({input,consent}={}){ready();if(!enabled)throw fail('TTS_LIVE_DISABLED',403);if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw fail('PAID_CONSENT_REQUIRED',403);
-   const plan=compileSpeechInput(input);if(!liveAvailable(plan.provider))throw fail('TTS_PROVIDER_CAPABILITY_UNVERIFIED',403);
-   return serial(async()=>{
-     if(entries.filter(j=>j.status!=='draft'&&j.createdAt.slice(0,10)===clock()).length>=maxDaily)throw fail('TTS_DAILY_LIMIT',429);
-     if(entries.some(j=>j.status!=='draft'&&j.requestHash===plan.requestHash&&j.createdAt.slice(0,10)===clock()))throw fail('TTS_DUPLICATE_SAME_DAY',409);
-     const secret=await loadApiKey(PROVIDERS[plan.provider].slot);if(typeof secret!=='string'||secret.length<12)throw fail('TTS_KEY_REQUIRED',409);
-     const now=new Date().toISOString();const job={id:randomBytes(12).toString('hex'),provider:plan.provider,model:plan.model,voice:plan.voice,language:plan.language,speed:plan.speed,characters:plan.characters,requestHash:plan.requestHash,status:'submission_unknown',createdAt:now,updatedAt:now};
-     entries.push(job);await save(); // Persist intent BEFORE paid POST. A crash is never auto-retried.
-     try{
-      const response=await fetchImpl(PROVIDERS[plan.provider].endpoint,{method:'POST',headers:{authorization:`Bearer ${secret}`,'content-type':'application/json',accept:'audio/mpeg'},body:JSON.stringify(plan.payload),redirect:'manual',signal:AbortSignal.timeout(45_000)});
-      const audio=await readMp3Response(response);
-      const sha=createHash('sha256').update(audio).digest('hex'),file=join(folder,`${job.id}.mp3`);
-      const handle=await open(file,'wx',0o600);try{await handle.writeFile(audio);await handle.sync();}finally{await handle.close();}
-      job.status='ready';job.sha256=sha;job.bytes=audio.length;job.errorCode=null;
-     }catch(e){job.status='submission_unknown';job.errorCode=e.code||'TTS_SUBMISSION_UNKNOWN';}
-     job.updatedAt=new Date().toISOString();await save();return publicJob(job);
-   });
+   // TTS live belum tersedia: tidak ada endpoint/model TTS Hubmodel yang
+   // terverifikasi (docs resmi 0 hasil). Jangan pernah POST berbayar ke
+   // endpoint yang tidak ada — tolak eksplisit, tanpa job dan tanpa fetch.
+   compileSpeechInput(input);
+   throw fail('TTS_PROVIDER_UNVERIFIED',403);
   },
   async audio(id){ready();const j=get(id);if(j.status!=='ready'||!SHA.test(j.sha256||''))throw fail('TTS_AUDIO_NOT_READY',404);
    const path=join(folder,`${j.id}.mp3`),s=await lstat(path);if(!s.isFile()||s.isSymbolicLink()||s.size!==j.bytes)throw fail('TTS_MEDIA_INTEGRITY_FAILURE',409);

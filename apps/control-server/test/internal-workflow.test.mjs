@@ -68,7 +68,7 @@ test('team package round-trip includes media, ordered drafts, narration, review 
   await source.production.review({...await source.expected(),assetId:a.id,reviewer:'Art director',decision:'approved',note:'Use this frame'});
   await source.production.timeline({...await source.expected(),clips:[{assetId:a.id,start:0,duration:2}],audioAssetId:null});
   await source.assets.createJob({model:'seedance2.5-S（全参考）',mode:'reference',prompt:'Gentle camera movement.',duration:5,resolution:'720p',ratio:'16:9',generateAudio:false,assets:[{assetId:a.id,role:'reference_image'}]},{provider:'hubmodel',projectId:source.projectId});
-  await source.tts.draft({provider:'openai',voice:'coral',language:'id',speed:1.25,text:'Narasi untuk tim.'},{projectId:source.projectId});
+  await source.tts.draft({provider:'hubmodel',voice:'coral',language:'id',speed:1.25,text:'Narasi untuk tim.'},{projectId:source.projectId});
   await writeFile(join(source.root,'keys.enc.json'),'SECRET-DO-NOT-EXPORT');
   const bundle=await source.packages.export(),raw=JSON.stringify(bundle);assert.ok(!raw.includes('DO-NOT-EXPORT'));assert.equal(bundle.payload.assets.length,1);assert.equal(bundle.payload.voiceDrafts[0].text,'Narasi untuk tim.');
   const state=await target.production.state();await target.packages.import({bundle,replace:true,expectedCurrentInputHash:state.projectHash,expectedProductionRevision:state.revision});

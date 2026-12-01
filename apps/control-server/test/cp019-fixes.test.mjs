@@ -48,7 +48,7 @@ test('F1: stale saves and simultaneous first saves return conflicts without over
 
 test('F5: narration and voice settings restore after engine restart; legacy drafts remain readable as metadata',async()=>{
  const h=await harness();try{
-  const speech={provider:'openai',voice:'nova',language:'en',speed:1.25,text:'  Narasi lengkap: café, 東京, dan dialog asli.  '};
+  const speech={provider:'hubmodel',voice:'nova',language:'en',speed:1.25,text:'  Narasi lengkap: café, 東京, dan dialog asli.  '};
   const draft=await h.request('/api/tts/draft','POST',speech);assert.equal(draft.status,201);assert.equal(draft.body.job.draftAvailable,true);
   const id=draft.body.job.id;
   const unauthorized=await fetch(`http://127.0.0.1:${h.app.server.address().port}/api/tts/jobs/${id}/draft`);assert.equal(unauthorized.status,401);
@@ -68,7 +68,7 @@ test('F5: narration and voice settings restore after engine restart; legacy draf
 
 test('F5: corrupted narration is refused and drafting stays free even when generation is requested',async()=>{
  const h=await harness();try{
-  const speech={provider:'openai',voice:'coral',language:'id',speed:1,text:'Teks narasi yang disimpan.'};
+  const speech={provider:'hubmodel',voice:'coral',language:'id',speed:1,text:'Teks narasi yang disimpan.'};
   const draft=(await h.request('/api/tts/draft','POST',speech)).body.job;
   await writeFile(join(h.root,'tts-audio',`${draft.id}.draft.json`),JSON.stringify({version:1,input:{...speech,text:'Teks diubah tanpa versi.'}}));
   assert.equal((await h.request(`/api/tts/jobs/${draft.id}/draft`)).status,409);

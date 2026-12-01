@@ -116,6 +116,14 @@ function price30Rp(id){
  if(flatCnyPerVideo[id]!=null)return Math.round(flatCnyPerVideo[id]*IDR_PER_CNY);
  return null;
 }
+// Tarif Hubmodel per model untuk /api/credits/prices (S1): {cny, perSecond}
+// atau null bila model tidak punya tarif terverifikasi. Dipakai creditOffers()
+// di server.mjs; jangan tambah tarif tanpa sumber katalog live/tagihan.
+export function hubmodelVideoPrice(id){
+ if(hubmodelPerSecond[id]!=null)return {cny:hubmodelPerSecond[id],perSecond:true};
+ if(flatCnyPerVideo[id]!=null)return {cny:flatCnyPerVideo[id],perSecond:false};
+ return null;
+}
 // Catatan pembeda antar model — hanya fakta terverifikasi dari profil
 // katalog live (durasi, rasio, tarif) dan tagihan Tes 01/02. Jangan tambah
 // klaim kualitas yang tidak ada sumbernya.

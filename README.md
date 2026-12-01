@@ -6,10 +6,10 @@ Repositori utama untuk pembaruan tim adalah [dramaku-studio/Dstudio](https://git
 
 Jalankan `npm run dev`. Masuk dengan password awal `654321`. Di **Pengaturan → Ganti Password**, isi password lama dan password baru minimal enam karakter yang mencakup huruf, angka, dan simbol. Password berlaku bersama untuk instalasi ini. Setelah diganti, seluruh sesi masuk kembali.
 
-Di **Kunci API**, tempel key. Format OpenAI Project/Service Account dan Google API key tertentu dikenali otomatis. Untuk format ambigu, pilih penerbit sebelum pemeriksaan katalog. Hubmodel, OpenAI dan Google mendukung pemeriksaan katalog. Engine video berbayar menggunakan Hubmodel dengan konfirmasi biaya per permintaan.
+Di **Kunci API**, tempel key Hubmodel. Untuk format lain, pilih penerbit key sebelum pemeriksaan katalog. Engine video berbayar menggunakan Hubmodel dengan konfirmasi biaya per permintaan.
 
 
-**Panduan PDF untuk tim:** [Instalasi Dramasaku v0.8.0 - Windows/macOS](docs/guides/Panduan_Install_Dramasaku_Studio_v0.8.0.pdf). Mulai dengan tes lokal; jangan generate berbayar sebelum persetujuan. PDF dan ZIP aplikasi juga tersedia bersama di [rilis v0.8.0](https://github.com/warkai-id/dramasakustudio/releases/tag/v0.8.0).
+**Panduan PDF untuk tim:** [Instalasi Dramasaku v0.8.0 - Windows/macOS](docs/guides/Panduan_Install_Dramasaku_Studio_v0.8.0.pdf). Mulai dengan tes lokal; jangan generate berbayar sebelum persetujuan.
 
 Untuk tim yang bekerja di komputer masing-masing dan bertukar berkas proyek.
 Jalankan `npm run dev`, buka `http://127.0.0.1:4184`, lalu masukkan password tim. Node.js 22/24 dan FFmpeg + FFprobe di PATH diperlukan. Mode lokal tidak memerlukan npm install atau PostgreSQL.
@@ -19,7 +19,7 @@ Video memakai 4 profil model Hubmodel (Seedance 2.5) — satu-satunya provider a
 Baca [MULAI_DI_SINI.txt](MULAI_DI_SINI.txt) untuk alur kerja, instalasi, upgrade, pemulihan cadangan, dan batas pemakaian.
 
 - Video: 4 profil model Hubmodel (Seedance 2.5), pilihan mode per model, referensi berperan, validasi, draf lengkap, dan Uji Mode Lokal tanpa jaringan provider.
-- Gambar/gerak/suara: draf tersimpan dan media lokal; generate gambar/TTS berbayar OFF.
+- Gambar/gerak/suara: draf tersimpan dan media lokal; generate gambar AI ON via Hubmodel (gpt-image-2, Rp548/gambar); TTS berbayar OFF (belum ada model TTS Hubmodel terverifikasi).
 - Persetujuan: review aset mengikuti versi cerita. Identitas peninjau adalah catatan operator lokal.
 - Film: susun/trim gambar dan video, pilih audio, render MP4 dengan FFmpeg. Hasil adalah edit media lokal.
 - Paket Tim: cerita, media, draf, susunan, dan review dapat dibuka di perangkat Dramasaku lain. Kunci API dan alamat provider tidak ikut.

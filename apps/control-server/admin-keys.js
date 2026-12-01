@@ -39,7 +39,7 @@ async function keyPoolsLoad(){
    if(result&&result.deleted===false){const reason=result.reason==='KEY_IN_USE_BY_JOB'?videoText('Tidak bisa dihapus: masih dipakai job '+(result.jobId||'')+'. Selesaikan atau rekonsiliasi job itu dulu.','Cannot delete: still used by job '+(result.jobId||'')+'. Finish or reconcile that job first.'):result.reason==='KEY_NOT_FOUND'?videoText('Kunci sudah tidak ada.','Key no longer exists.'):videoText('Tidak bisa dihapus: gagal menyimpan. Coba lagi.','Cannot delete: save failed. Try again.');
     card.querySelector('.key-delete-note')?.remove();const note=document.createElement('small');note.className='key-delete-note';note.textContent=reason;card.append(note);$('pool-message').textContent=reason;return;}
    $('pool-message').textContent=videoText('Kunci terhapus.','Key deleted.');await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
-  if(['hubmodel','google','openai'].includes(key.provider)){
+  if(key.provider==='hubmodel'){
 
    const check=document.createElement('button');check.className='ghost';check.type='button';check.textContent='Periksa Koneksi';check.disabled=!key.enabled;
    check.addEventListener('click',async()=>{
@@ -54,27 +54,14 @@ async function keyPoolsLoad(){
   }
   actions.append(pill,toggle,remove);card.append(info,actions);target.append(card);
  }
- const slots=(await api('/api/keys')).slots;
- voiceSlots={openai:!!slots.voice?.configured};
- for(const [provider,configured] of Object.entries(voiceSlots)){
-  if(!configured)continue;
-  const row=document.createElement('article');row.className='key-item';
-  const name=document.createElement('strong');name.textContent='Suara / TTS · '+provider.toUpperCase();
-  const change=document.createElement('button');change.type='button';change.className='ghost';change.textContent='Ganti kunci suara';
-  change.onclick=()=>{$('pool-group').value='voice';$('pool-provider').value=provider;keyFormState();$('pool-secret').focus();};row.append(name,change);target.append(row);
- }
- if(entries.length===0&&Object.values(voiceSlots).some(Boolean))target.querySelector('p')?.remove();
  keyFormState();window.DramasakuLang?.apply();
  refreshProviderCards().catch(()=>{});
 }
-let voiceSlots={};
 function keyFormState(){
- const group=$('pool-group').value,voice=group==='voice',providers=$('pool-provider');
- for(const option of providers.options){option.disabled=voice&&!['openai'].includes(option.value);option.hidden=option.disabled;}
- if(providers.selectedOptions[0]?.disabled)providers.value=[...providers.options].find(o=>!o.disabled)?.value??providers.value;
- $('pool-advanced').hidden=voice||group==='auto';
+ const group=$('pool-group').value,providers=$('pool-provider');
+ $('pool-advanced').hidden=group==='auto';
  const providerField=$('pool-provider-field');if(providerField)providerField.hidden=group==='auto';
- $('pool-save').textContent=voice?(voiceSlots[providers.value]?'Ganti kunci suara':'Simpan kunci suara'):'Tambahkan Kunci';
+ $('pool-save').textContent='Tambahkan Kunci';
  const ruleTitle=$('pool-rule-title');if(ruleTitle)ruleTitle.textContent='Aturan untuk kelompok '+$('pool-group').selectedOptions[0].textContent;
  const policy=keyPoolData?.pools.find(p=>p.id===group);
  if(policy)$('pool-strategy').value=policy.strategy;
@@ -83,18 +70,16 @@ for(const id of ['pool-group','pool-provider'])$(id).onchange=()=>{keyFormState(
 $('keypool-form').addEventListener('submit',async event=>{
  event.preventDefault();const button=$('pool-save');if(button.disabled)return;
  const group=$('pool-group').value,provider=$('pool-provider').value,secret=$('pool-secret').value.trim();
- if(group==='voice'&&voiceSlots[provider]&&!confirm('Ganti kunci suara?'))return;
  button.disabled=true;
  try{
   if(group==='auto')await api('/api/key-pools',{method:'POST',body:{secret}});
-  else if(group==='voice')await api('/api/keys',{method:'POST',body:{slot:'voice',secret}});
   else{
    const label=$('pool-label').value.trim()||$('pool-group').selectedOptions[0].textContent;
    const dailyLimit=group==='video'&&provider==='hubmodel'&&!$('pool-advanced').open?null:Number($('pool-limit').value);
    const result=await api('/api/key-pools',{method:'POST',body:{group,provider,label,secret,dailyLimit,priority:Number($('pool-priority').value),enabled:true}});
    $('pool-message').textContent='Kunci tersimpan.'+(result.connection?' · '+result.connection.state:'');
   }
-  $('pool-secret').value='';$('pool-label').value='';if(group==='auto')$('pool-message').textContent='Kunci tersimpan.';if(group==='voice')$('pool-message').textContent='Kunci suara tersimpan.';
+  $('pool-secret').value='';$('pool-label').value='';if(group==='auto')$('pool-message').textContent='Kunci tersimpan.';
   await keyPoolsLoad();await Promise.all([ttsLoad(),sdRenderLiveJobs({selectAvailableModel:true})]);
  }catch(e){if(e.message==='KEY_PROVIDER_REQUIRED'){$('pool-message').textContent='Pilih layanan dan penerbit kunci ini, lalu simpan.';$('pool-group').focus();}else $('pool-message').textContent=e.message;}finally{button.disabled=false;}
 });

@@ -75,7 +75,7 @@
   }
   function buttons(){
     for(const [studio,button,model,res] of [
-      ['image','image-generate','image-model'],['video','sd-live','sd-model','sd-resolution'],['voice','tts-generate'],['motion','motion-generate','motion-model','motion-resolution'],
+      ['image','image-generate-ai'],['video','sd-live','sd-model','sd-resolution'],['voice','tts-generate'],['motion','motion-generate','motion-model','motion-resolution'],
       ['workflow','wf-analyse','wf-llm'],['workflow','wf-agentqc','wf-llm'],['video','wf-send','wf-vmodel','wf-vres']]){
       const b=el(button);if(!b)continue;
       const o=offers.find(x=>x.studio===studio&&(!x.provider||studio!=='voice'||x.provider===el('tts-provider')?.value)&&(!model||x.model===el(model)?.value)&&(!res||!el(res)?.value||el(res).value===x.resolution));
@@ -209,7 +209,7 @@
       if(!studio)return;
       let quote;
       try{quote=await api('/api/credits/estimate',{method:'POST',body:studio==='voice'?{studio,input:body.input}:{studio,model:body.input?.model||body.model}});}catch(e){throw Error(msg(e));}
-      const action=studio==='image'?'image-generate':studio==='voice'?'tts-generate':body.operation==='qc'?'wf-agentqc':'wf-analyse';
+      const action=studio==='image'?'image-generate-ai':studio==='voice'?'tts-generate':body.operation==='qc'?'wf-agentqc':'wf-analyse';
       quoted(action,quote.cap);
       if(quote.available<quote.cap)throw Error(errors.CREDIT_INSUFFICIENT);
       const consent=document.documentElement.lang==='en'?'Reserve up to '+fmt(quote.cap)+' from your balance of '+fmt(quote.available)+'? Final charges follow actual usage.':'Tahan maksimal '+fmt(quote.cap)+' dari saldo '+fmt(quote.available)+'? Biaya akhir mengikuti pemakaian aktual.';

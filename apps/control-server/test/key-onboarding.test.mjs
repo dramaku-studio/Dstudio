@@ -10,8 +10,14 @@ const secret='mock-hubmodel-onboarding-secret-123456';
 const model='Seedance2.5 · 720P（全参考）';
 test('explicit Hubmodel onboarding selects Video; explicit advanced providers are preserved',()=>{
  assert.deepEqual(keyOnboardingInput({secret,provider:'hubmodel'}),{secret,group:'video',provider:'hubmodel',label:'Hubmodel',dailyLimit:null,priority:5,enabled:true});
- const advanced={secret,group:'creative',provider:'openai',label:'Text account'};
+ const advanced={secret,group:'creative',provider:'other',label:'Text account'};
  assert.deepEqual(keyOnboardingInput(advanced),advanced);
+ // Auto-deteksi format sk-proj/AIza DIHAPUS: tanpa provider eksplisit ditolak.
+ assert.throws(()=>keyOnboardingInput({secret:'sk-proj-mock-project-secret'}),/KEY_PROVIDER_REQUIRED/);
+ assert.throws(()=>keyOnboardingInput({secret:'AIza'+'X'.repeat(35)}),/KEY_PROVIDER_REQUIRED/);
+ // Provider openai/google tidak lagi diterima.
+ assert.throws(()=>keyOnboardingInput({secret,provider:'openai'}),/KEY_INPUT_INVALID/);
+ assert.throws(()=>keyOnboardingInput({secret,provider:'google'}),/KEY_INPUT_INVALID/);
  for(const input of [null,[],{}, {secret,url:'https://attacker.invalid'}, {secret,provider:'invalid'}, {secret,group:'video'}])assert.throws(()=>keyOnboardingInput(input),/KEY_INPUT_INVALID/);
 });
 for(const scenario of ['ready','rejected','unsupported','unavailable','offline'])test(`key-only HTTP onboarding: ${scenario}; no paid requests`,async()=>{
