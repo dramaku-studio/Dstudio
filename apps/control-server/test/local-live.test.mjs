@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createLocalLiveEngine,approvedMediaURL} from '../local-live.mjs';
-const input={model:'doubao-seedance-2-0-260128',mode:'text_to_video',prompt:'Dramasaku: rainy Jakarta city, cinematic camera movement',resolution:'720p',ratio:'9:16',duration:5,assets:[]};
+const input={model:'doubao-seedance-2-0-260128',mode:'text_to_video',prompt:'Aragi: rainy Jakarta city, cinematic camera movement',resolution:'720p',ratio:'9:16',duration:5,assets:[]};
 const apiKey='test-only-volcengine-credential';
 const videoURL='https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/mock.mp4';
 const fixture=new URL('../../../fixtures/fixture-video.mp4',import.meta.url);

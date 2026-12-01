@@ -1,3 +1,4 @@
+import {compileVideo} from '../../providers/src/video-routes.mjs';
 /** Private, loopback-only Seedance draft/asset storage. NOT production object storage. */
 import {mkdir,readFile,writeFile,rename,open,lstat,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
@@ -54,19 +55,21 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
   const next=assets.map(item=>item.id===id?{...item,retention:'project_master'}:item);
   await persist(next);assets=next;return structuredClone(this.resolveAsset(id));
  });},
- async addAsset(bytes,name,{projectId=null,generatedJobId=null,fromPackage=false}={}){return serialize(async()=>{
+ async addAsset(bytes,name,{projectId=null,generatedJobId=null,generatedImageJobId=null,fromPackage=false}={}){return serialize(async()=>{
+  if(generatedImageJobId&&!validId.test(generatedImageJobId))throw new AssetValidationError('INVALID_JOB_ID');
+  if(generatedJobId&&generatedImageJobId)throw new AssetValidationError('INVALID_JOB_ID');
   if(generatedJobId&&!validId.test(generatedJobId))throw new AssetValidationError('INVALID_JOB_ID');
-  const existing=generatedJobId&&assets.find(a=>a.generatedJobId===generatedJobId&&a.projectId===projectId);
+  const existing=assets.find(a=>a.projectId===projectId&&(generatedJobId&&a.generatedJobId===generatedJobId||generatedImageJobId&&a.generatedImageJobId===generatedImageJobId));
   if(existing)return structuredClone(existing);
   const maxBytes=(generatedJobId?120:fromPackage?64:20)*1024*1024;
   if(!Buffer.isBuffer(bytes)||bytes.length>maxBytes||bytes.length<12)throw new AssetValidationError('ASSET_SIZE_INVALID');
-  const type=sniff(bytes);if(bytes.length>(type.kind==='video'?maxBytes:type.max))throw new AssetValidationError('ASSET_TOO_LARGE');
+  const type=sniff(bytes);if(generatedImageJobId&&type.kind!=='image')throw new AssetValidationError('INVALID_IMAGE_RESULT');if(bytes.length>(type.kind==='video'?maxBytes:type.max))throw new AssetValidationError('ASSET_TOO_LARGE');
   if(assets.length>=250||assets.reduce((total,a)=>total+a.bytes,0)+bytes.length>500*1024*1024)throw new AssetValidationError('LOCAL_STORAGE_QUOTA');
   if(typeof name!=='string'||!name.trim()||name.length>180)throw new AssetValidationError('INVALID_ASSET_NAME');
   const clean=name.replace(/[\x00-\x1f\x7f]/g,'').split(/[\\/]/).pop().slice(0,120)||'attachment';
   const id=randomBytes(12).toString('hex'),path=join(folder,id+'.bin');
   const f=await open(path,'wx',0o600);try{await f.writeFile(bytes);}finally{await f.close();}
-  const asset={id,name:clean,kind:type.kind,mime:type.mime,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:new Date(clock()).toISOString(),projectId,...(generatedJobId?{generatedJobId}:{})};
+  const asset={id,name:clean,kind:type.kind,mime:type.mime,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:new Date(clock()).toISOString(),projectId,...(generatedJobId?{generatedJobId}:{}),...(generatedImageJobId?{generatedImageJobId}:{})};
   const next=[...assets,asset];
   try{await persist(next);}catch(e){await rm(path,{force:true});throw e;}
   assets=next;return structuredClone(asset);
@@ -93,7 +96,7 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
  async readAsset(id){const asset=this.resolveAsset(id);if(!asset)throw new AssetValidationError('ASSET_NOT_FOUND');const path=join(folder,asset.id+'.bin'),s=await lstat(path);if(!s.isFile()||s.isSymbolicLink()||s.size!==asset.bytes)throw new AssetValidationError('ASSET_INTEGRITY_FAILED');const bytes=await readFile(path);if(createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw new AssetValidationError('ASSET_INTEGRITY_FAILED');return {asset,bytes};},
  listJobs(){return jobs.slice(-100).reverse().map(j=>({id:j.id,provider:j.provider||'volcengine',projectId:j.projectId||null,model:j.model,mode:j.mode,status:j.status,requestHash:j.requestHash,createdAt:j.createdAt,attachmentCount:j.attachmentCount,paidCalls:j.paidCalls}));},
  async createJob(input,{provider='volcengine',projectId=null}={}){return serialize(async()=>{
-  const c=(provider==='aiide'?compileAiideRequest:compileSeedanceRequest)(input,id=>this.resolveAsset(id));const job={id:randomBytes(12).toString('hex'),provider,projectId,model:c.model,mode:c.mode,status:c.status,requestHash:c.requestHash,createdAt:new Date().toISOString(),attachmentCount:c.attachmentCount,paidCalls:0,request:c.input||{prompt:input.prompt,promptLanguage:input.promptLanguage??'id',model:input.model,mode:input.mode,resolution:input.resolution,ratio:input.ratio,duration:input.duration,generateAudio:input.generateAudio??true,watermark:input.watermark??false,draft:input.draft??false,...(input.seed===undefined?{}:{seed:input.seed}),assets:input.assets??[]},warnings:c.warnings};
+  const c=(provider==='volcengine'?compileSeedanceRequest:compileVideo)(input,id=>this.resolveAsset(id));const job={id:randomBytes(12).toString('hex'),provider,projectId,model:c.model,mode:c.mode,status:c.status,requestHash:c.requestHash,createdAt:new Date().toISOString(),attachmentCount:c.attachmentCount,paidCalls:0,request:c.input||{prompt:input.prompt,promptLanguage:input.promptLanguage??'id',model:input.model,mode:input.mode,resolution:input.resolution,ratio:input.ratio,duration:input.duration,generateAudio:input.generateAudio??true,watermark:input.watermark??false,draft:input.draft??false,...(input.seed===undefined?{}:{seed:input.seed}),assets:input.assets??[]},warnings:c.warnings};
   if(jobs.length>=1000)throw new AssetValidationError('LOCAL_JOB_LIMIT');jobs.push(job);await persist();return {job,plan:c};
  });},
  async getJob(id){if(!validId.test(String(id)))throw new AssetValidationError('JOB_NOT_FOUND');const j=jobs.find(x=>x.id===id);if(!j)throw new AssetValidationError('JOB_NOT_FOUND');return structuredClone(j);},

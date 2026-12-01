@@ -34,10 +34,11 @@ test('one authenticated local UI serves creative planning and Seedance under a s
  async function call(path,method='GET',body){const r=await fetch(host+path,{method,headers:{...(method==='POST'?{'content-type':'application/json',origin:host,'sec-fetch-site':'same-origin','x-dramasaku-csrf':csrf}:{}),...(cookie?{cookie}:{})},body:method==='POST'?JSON.stringify(body):undefined});const type=r.headers.get('content-type')||'';const data=type.includes('json')?await r.json():await r.text();return{r,data};}
  try{await app.listen();
   const h=await call('/');assert.equal(h.r.status,200);
-  for(const id of ['projects','storyboard','video-studio','workflow','credentials','history','film-studio'])assert(h.data.includes(`id="${id}"`));
+  for(const id of ['projects','storyboard','video-studio','workflow','history','film-studio'])assert(h.data.includes(`id="${id}"`));
   assert.equal((await call('/api/workspace')).r.status,401);
   assert.equal((await call('/api/workspace/preview','POST',sample)).r.status,401);
   const login=await call('/api/login','POST',{token:'test-local-token-please-never-use-in-prod'});assert.equal(login.r.status,200);csrf=login.data.csrf;cookie=login.r.headers.get('set-cookie').split(';')[0];
+  assert((await call('/')).data.includes('id="credentials"'));
   assert.equal((await call('/api/workspace/preview','POST',sample)).r.status,200);
   const saved=await call('/api/workspace/save','POST',sample);assert.equal(saved.r.status,200);
   assert.equal(saved.data.workspace.plan.shots.length,2);

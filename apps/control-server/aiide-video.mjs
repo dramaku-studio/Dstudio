@@ -1,12 +1,16 @@
+import {browserVideo} from '../../packages/media/src/browser-video.mjs';
+import {openVideoLedger} from './video-ledger.mjs';
 /** Local AIIDE video pilot. Manual paid submission with durable intent before dispatch.
  * Real account/model contract cannot be verified until the owner tests the key.
  */
 import {mkdir,readFile,writeFile,rename,stat,lstat} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {compileAiideRequest} from '../../packages/providers/src/aiide-video-plan.mjs';
+import {compileVideo,channelAdapter,routedModelId,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
+import {createProviderConnectionTester} from './provider-connection.mjs';
+import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels} from './video-control.mjs';
 import {createAiideVideoAdapter} from '../../packages/providers/src/aiide-video-adapter.mjs';
 import {createLocalVideoStore} from '../../packages/media/src/local-store.mjs';
 const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
@@ -14,18 +18,20 @@ const jobId=/^[a-f0-9]{24}$/;
 const today=()=>new Date().toISOString().slice(0,10);
 const done=new Set(['ready','failed','expired','cancelled']);
 const importedTaskId=/^[a-zA-Z0-9][a-zA-Z0-9._-]{3,180}$/;
-const accepted=new Set(['submission_unknown','submitted','queued','running','download_pending','ready','failed','expired','cancelled']);
+const accepted=new Set(['waiting','submission_unknown','submitted','queued','running','download_pending','ready','failed','expired','cancelled']);
 export function approvedAiideResultUrl(value,hosts=[]){
  let u;try{u=new URL(value);}catch{throw bad('AIIDE_RESULT_URL_INVALID',502);}
  const known=hosts.filter(h=>/^[a-z0-9.-]+$/i.test(h)&&!h.startsWith('.')&&!h.endsWith('.'));
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('AIIDE_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,maxDaily=1,clock=today}={}){
+export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
+ if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
  if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw bad('AIIDE_DAILY_LIMIT_INVALID');
  const folder=resolve(root),index=join(folder,'aiide-video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
  const serial=fn=>{const r=chain.then(fn);chain=r.catch(()=>{});return r;};
+ const preparePreview=browserVideo();
  const storage=createLocalVideoStore({root:join(folder,'mp4'),maxBytes:120*1024*1024,requireFfprobe:true});
  // Exact result hosts from AIIDE examples and BytePlus's documented Seedance output buckets.
  const mediaHosts=[
@@ -35,11 +41,22 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
   'dashscope-a717.oss-accelerate.aliyuncs.com',
   ...allowedMediaHosts
  ];
- const pub=j=>({id:j.id,provider:'aiide',source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,errorCode:j.errorCode||null,resultHost:j.resultHost||null});
+ let ledger=null;let control=initialControl(),revision=0;const sending=new Set(),polling=new Map(),outbound=new Set();let closing=false;
+ const tester=createProviderConnectionTester({keyPools:keyPool,fetchImpl:catalogFetch,cooldownMs:0});
+ const catalogs=new Map();
+ async function channelModels(key,fresh=false){
+  const cached=catalogs.get(key.id);
+  if(cached?.pending)return cached.pending;
+  if(!fresh&&cached&&Date.now()-cached.checked<30000)return cached.models;
+  const pending=tester.test({keyId:key.id}).then(result=>result.matchingVideoModels??[],()=>[]);
+  catalogs.set(key.id,{pending});
+  const models=await pending;catalogs.set(key.id,{models,checked:Date.now()});return models;
+ }
+ const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
  const ready=()=>{if(!initialized)throw bad('AIIDE_NOT_INITIALIZED',503);};
  const find=id=>{if(!jobId.test(id||''))throw bad('AIIDE_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('AIIDE_JOB_NOT_FOUND',404);return j;};
- async function save(){const tmp=join(folder,`.aiide-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs}),{flag:'wx',mode:0o600});await rename(tmp,index);}
- async function adapter(j){const secret=await keyPool.getForInternalTask(j.keyId,'video','aiide');return createAiideVideoAdapter({apiKey:secret,modelId:j.source==='imported'?null:j.model||null,fetchImpl,networkAllowed:enabled||!!activation||readOnlyEnabled});}
+ async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.aiide-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
+ async function adapter(j){const provider=providerOf(j);const secret=await keyPool.getForInternalTask(j.keyId,'video',provider);if(provider!=='aiide')return channelAdapter(provider,secret,channelFetch);return createAiideVideoAdapter({apiKey:secret,modelId:j.source==='imported'?null:j.model||null,fetchImpl,networkAllowed:enabled||!!activation||readOnlyEnabled});}
  async function accounts(){const pool=await keyPool.list();return pool.pools.find(p=>p.id==='video')?.keys.filter(k=>k.provider==='aiide'&&k.enabled)||[];}
  const dailyCap=key=>key?.dailyLimit===null?null:maxDaily;
  const usedToday=()=>jobs.filter(j=>j.source!=='imported'&&j.createdAt.slice(0,10)===clock()).length;
@@ -58,88 +75,304 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
   }catch(e){j.assetError=e.code==='LOCAL_STORAGE_QUOTA'?e.code:'AIIDE_ASSET_SAVE_FAILED';}
   await save();
  }
+ function snapshotPrice(provider,model){
+  // Snapshot tarif yang dipakai saat hold: dicatat di job agar settle memakai
+  // versi harga yang sama, bukan harga katalog yang mungkin sudah berubah.
+  // Resolver yang rusak/tidak ada -> null (bukan gagal submit).
+  if(typeof priceVideo!=='function')return null;
+  try{
+   const price=priceVideo({provider,model});
+   if(!price||typeof price!=='object')return null;
+   const unitPrice=String(price.unitPrice||'');
+   if(!/^\d{1,9}(\.\d{1,6})?$/.test(unitPrice))return null;
+   if(!Number.isSafeInteger(price.blockSize)||price.blockSize<1)return null;
+   if(!['per-second','per-submit'].includes(price.basis))return null;
+   return {unitPrice,blockSize:price.blockSize,basis:price.basis,source:String(price.source||'provider-catalog')};
+  }catch{return null;}
+ }
+ async function autoSettle(j){
+  // Auto-settle hanya untuk job yang masih menahan dana user (usage 'pending').
+  // Job impor tidak pernah hold; baris settled/overrun/released adalah
+  // wilayah admin. MP4 yang sudah terverifikasi TIDAK PERNAH hilang hanya
+  // karena settle gagal: hold ditandai needs_settlement untuk settle manual.
+  if(!creditLedger?.settle)return;
+  if(typeof creditLedger.canSend==='function'&&!creditLedger.canSend(j.id))return;
+  const price=j.price||null;
+  const lot=typeof creditLedger.lotForOwner==='function'?creditLedger.lotForOwner(ownerOf(j),providerOf(j)):null;
+  const seconds=Number.isFinite(j.mediaDuration)?Math.max(0,Math.round(j.mediaDuration)):null;
+  const quantity=price?.basis==='per-submit'?1:seconds;
+  if(!price||!lot||quantity===null||!j.providerTaskId){
+   j.needsSettlement=true;
+   j.settleError=!price?'VIDEO_PRICE_UNAVAILABLE':!lot?'VIDEO_LOT_UNAVAILABLE':!j.providerTaskId?'VIDEO_TASK_ID_MISSING':'VIDEO_DURATION_UNKNOWN';
+   await save();return;
+  }
+  try{
+   // evidence = providerTaskId (unik per provider): settle idempotent,
+   // pemanggilan kedua dengan bukti yang sama adalah no-op di ledger.
+   creditLedger.settle({job:j.id,method:'measured',evidence:j.providerTaskId,lot,quantity,unitPrice:price.unitPrice,blockSize:price.blockSize});
+   j.needsSettlement=false;j.settleError=null;j.settledAt=new Date().toISOString();
+  }catch(e){
+   j.needsSettlement=true;j.settleError=e.code||'VIDEO_AUTO_SETTLE_FAILED';
+  }
+  await save();
+ }
  async function download(j,url){
   try{
    const rawHost=new URL(url).hostname.toLowerCase();j.resultHost=rawHost;
-   const safe=approvedAiideResultUrl(url,mediaHosts);
-   const r=await fetchImpl(safe.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
+   const provider=providerOf(j);
+   const hosts=provider==='aiide'?mediaHosts:[...(provider==='hubmodel'?[new URL(origins.hubmodel).hostname]:[]),...(channelMediaHosts[provider]??[])];
+   const transport=provider==='aiide'?fetchImpl:channelFetch;
+   let r;
+   {
+    const safe=approvedAiideResultUrl(url,hosts);
+    r=await transport(safe.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
+   }
+   for(let redirects=0;r.status>=300&&r.status<400&&redirects<3;redirects++){
+    const location=r.headers.get('location');await r.body?.cancel();
+    const next=approvedAiideResultUrl(location,hosts);
+    r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
+   }
    if(r.status!==200||!r.body||!['video/mp4','application/octet-stream'].includes((r.headers.get('content-type')||'').split(';')[0].toLowerCase()))throw bad('AIIDE_VIDEO_FETCH_FAILED',502);
    const length=r.headers.get('content-length');const size=length===null?null:Number(length);
-   const media=await storage.ingest({stream:r.body,length:size});j.status='ready';j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
-  }catch(e){j.status='download_pending';j.errorCode=e.code||'AIIDE_DOWNLOAD_FAILED';}
-  j.updatedAt=new Date().toISOString();await save();if(j.status==='ready')await archive(j);return pub(j);
+   const media=await storage.ingest({stream:r.body,length:size});if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
+   catch{j.previewError='VIDEO_PREVIEW_CONVERSION_FAILED';}}
+   j.status='ready';j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
+  }catch(e){j.status='download_pending';j.errorCode=e.code||'AIIDE_DOWNLOAD_FAILED';j.retryAt=Date.now()+(j.errorCode==='AIIDE_RESULT_HOST_NOT_APPROVED'?300000:60000);}
+  j.updatedAt=new Date().toISOString();await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
+ }
+ function releaseWaiting(j){
+  if(j.quote){control.routes[providerOf(j)].credit+=j.quote;j.released=true;revision++;}
+  delete j.input;
+ }
+ async function claim(j){
+  const provider=providerOf(j);
+  let plan,reserved;
+  try{
+   if(creditLedger&&!creditLedger.canSend(j.id))throw bad('CREDIT_APPROVAL_REQUIRED',409);
+   plan=compileVideo(j.input,resolveAsset,{forDispatch:true});
+   if(plan.requestHash!==j.requestHash)throw bad('AIIDE_REQUEST_CHANGED',409);
+   if(dispatchAsset)plan=compileVideo(j.input,dispatchAsset,{forDispatch:true});
+   reserved=await keyPool.reserveForInternalDispatch('video',provider,{authorize:async key=>{
+    // Model yang sakelar admin-nya OFF tidak dipakai dispatch (§5.3).
+    if(!modelEnabled(control.routes[provider],j.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
+    if(provider==='aiide'){
+     if(activation)await activation.authorize(key.id,j.model);
+     if(managed&&key.dailyLimit!==null&&jobs.filter(x=>x.sentAt?.slice(0,10)===clock()&&providerOf(x)==='aiide').length>=maxDaily)throw bad('AIIDE_ONE_JOB_PER_DAY',429);
+    }else{
+     const verified=await channelModels(key,true);
+     if(!verified.includes(j.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
+    }
+   }});
+  }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();creditLedger?.release(j.id);if(!managed)throw e;return;}
+  j.sentAt=new Date().toISOString();j.keyId=reserved.keyId;j.status='submission_unknown';delete j.input;
+  await save();
+  sending.add(j.id);
+  return async()=>{
+  try{
+   const a=provider==='aiide'?createAiideVideoAdapter({apiKey:reserved.secret,fetchImpl,networkAllowed:enabled||!!activation}):channelAdapter(provider,reserved.secret,channelFetch);
+   const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
+  }catch(e){j.errorCode='AIIDE_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;}finally{sending.delete(j.id);}
+  j.updatedAt=new Date().toISOString();await save();
+  };
  }
  return Object.freeze({
   async init(){
    await mkdir(folder,{recursive:true,mode:0o700});
-   try{
-    const s=await lstat(index);if(!s.isFile()||s.isSymbolicLink()||s.size>2000000)throw bad('AIIDE_HISTORY_CORRUPT');
+   if(managed)ledger=await openVideoLedger(folder);
+   const stored=ledger?.read();
+   if(stored){jobs=stored.jobs;control=normalizeControl(stored.control);revision=stored.revision;}
+   else try{
+    const s=await lstat(index);if(!s.isFile()||s.isSymbolicLink()||s.size>64000000)throw bad('AIIDE_HISTORY_CORRUPT');
     const d=JSON.parse(await readFile(index,'utf8'));
     if(d.version!==1||!Array.isArray(d.jobs)||d.jobs.length>500||d.jobs.some(j=>!j||!jobId.test(j.id)||(!accepted.has(j.status)&&j.status!=='succeeded')))throw bad('AIIDE_HISTORY_CORRUPT');
+    control=normalizeControl(d.control??initialControl());revision=d.revision??0;
     // Older imports could stop between provider success and download_pending.
     // Recover by polling/downloading the SAME task; never send a new paid POST.
     const recovered=d.jobs.some(j=>j.status==='succeeded');
     jobs=d.jobs.map(j=>j.status==='succeeded'?{...j,status:'download_pending',errorCode:null}:j);
-    if(recovered)await save();
+    if(recovered||managed)await save();
    }catch(e){if(e.code!=='ENOENT')throw e;await save();}
    for(const j of jobs.filter(j=>j.status==='ready'&&!j.assetId&&!j.assetError&&Date.now()-Date.parse(j.updatedAt)<72*3600000))await archive(j);
    initialized=true;
   },
   // Only known provider task IDs are polled. A restart must never resubmit a job.
+  async close(){closing=true;await chain;await Promise.allSettled([...outbound,...polling.values()]);ledger?.close();ledger=null;},
+  usesAsset(id){return jobs.some(j=>j.status==='waiting'&&j.input?.assets?.some(ref=>ref.assetId===id));},
+  removeKey(id){return serial(async()=>{
+   const blocker=jobs.find(j=>j.keyId===id&&!terminal.has(j.status));
+   if(blocker)return {deleted:false,reason:'KEY_IN_USE_BY_JOB',jobId:blocker.id};
+   try{await keyPool.remove(id);}catch(e){return {deleted:false,reason:e?.code==='KEY_NOT_FOUND'||e?.code==='INVALID_KEY_ID'?'KEY_NOT_FOUND':'VAULT_WRITE_FAILED'};}
+   const after=await keyPool.list();
+   if(after.pools.some(p=>p.keys.some(k=>k.id===id)))return {deleted:false,reason:'VAULT_WRITE_FAILED'};
+   return {deleted:true,id};
+  });},
   job(id){ready();return pub(find(id));},
-  pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&!j.errorCode).map(j=>j.id);},
-  async list(){ready();const pool=await keyPool.preview('video','aiide');const keys=await accounts();const readiness=activation?await activation.status():null;return {provider:'aiide',enabled:readiness?readiness.ready:enabled,readOnlyEnabled,capabilityVerified,credentialVerified:readiness?.ready||false,activationState:readiness?.state||'manual',availableModels:readiness?.models||[],autoActivation:!!activation,configured:keys.length>0,maxDaily:dailyCap(pool.selected),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'AIIDE public contracts 2026-11-08; local tests only, live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),jobs:jobs.slice(-30).reverse().map(pub)};},
+  byAction(actionId,projectId){const j=jobs.find(x=>x.actionId===actionId&&x.projectId===projectId&&x.source==='workflow');return j?pub(j):null;},
+  async channelModelIds(provider){
+   const {selected}=await keyPool.preview('video',provider);
+   if(!selected)return [];
+   // Routing per-key (§5.4): hanya model katalog live key yang sakelar
+   // admin-nya ON yang tampil di dropdown / availableModels.
+   const live=await channelModels(selected);
+   return live.filter((id)=>modelEnabled(control.routes[provider],id));
+  },
+  async prepare(input,resolver=resolveAsset,options={}){
+   if(input?.model!=='aragi-seedance-2.5'){
+    // Model yang sakelar admin-nya OFF tidak bisa dipakai (§5.3) — sama
+    // seperti model yang tidak ada di katalog live key.
+    if(!modelEnabled(control.routes[modelProvider(input.model)],input.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
+    return compileVideo(input,resolver,options);
+   }
+   const eligible=routeSummary(control,jobs).filter(r=>r.enabled&&r.contractReady&&r.credit>=r.quote&&(control.mode==='auto'||r.id===control.manual))
+    .sort((a,b)=>Number(a.running>=a.limit)-Number(b.running>=b.limit)||a.priority-b.priority);
+   let last;
+   for(const r of eligible){
+    const key=await keyPool.preview('video',r.id);if(!key.selected)continue;
+    const live=await channelModels(key.selected);
+    // AIIDE: hanya model rute default (2.5) — model AIIDE lain beda
+    // keluarga, jangan jadi fallback diam-diam. Provider lain: coba
+    // model yang ON sesuai urutan profil (routedModelId = yang pertama).
+    const candidates=r.id==='aiide'
+      ?[routedModelId(r.id)].filter((id)=>modelEnabled(r,id)&&live.includes(id))
+      :enabledRouteModels(r.id,r).filter((id)=>live.includes(id));
+    for(const model of candidates){
+     if(r.id==='aiide'&&activation&&!(await activation.status()).models.includes(model))continue;
+     try{return compileVideo({...input,model},resolver,options);}catch(e){last=e;}
+    }
+   }
+   throw last??bad('VIDEO_NO_ROUTE',409);
+  },
+  control(){return {mode:control.mode,manual:control.manual,revision,routes:routeSummary(control,jobs),managed,unknown:jobs.filter(j=>j.status==='submission_unknown'&&!sending.has(j.id)).map(pub)};},
+  async configure(input){return serial(async()=>{
+   if(input.revision!==revision)throw bad('VIDEO_CONTROL_CHANGED',409);
+   const next=settingsUpdate(control,input);
+   if(next.routes[input.provider].enabled){
+    const key=(await keyPool.preview('video',input.provider)).selected;
+    if(!key)throw bad('AIIDE_NO_ACTIVE_KEY',409);
+    if(input.provider!=='aiide'&&!(await channelModels(key,true)).length)throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
+   }
+   control=next;revision++;await save();return this.control();
+  });},
+  async reconcile({id,providerTaskId,outcome}){
+   return serial(async()=>{
+    const j=find(id);if(j.status!=='submission_unknown'||sending.has(id))throw bad('VIDEO_RECONCILE_INVALID',409);
+    if(outcome==='confirmed_not_created'){
+     j.status='failed';j.errorCode='VIDEO_NOT_CREATED';releaseWaiting(j);
+    }else{
+     if(!importedTaskId.test(providerTaskId??'')||jobs.some(x=>providerOf(x)===providerOf(j)&&x.providerTaskId===providerTaskId))throw bad('VIDEO_TASK_ID_INVALID');
+     await (await adapter(j)).getStatus(providerTaskId);
+     j.providerTaskId=providerTaskId;j.status='submitted';j.errorCode=null;j.feedback=null;
+    }
+    j.updatedAt=new Date().toISOString();await save();if(j.released)creditLedger?.release(j.id);return pub(j);
+   });
+  },
+  async cancel(id,owner){return serial(async()=>{const j=find(id);if(ownerOf(j)!==owner)throw bad('AIIDE_JOB_NOT_FOUND',404);
+   if(j.status!=='waiting')throw bad('VIDEO_ALREADY_SENT',409);
+   releaseWaiting(j);j.status='cancelled';j.updatedAt=new Date().toISOString();await save();creditLedger?.release(j.id);return pub(j);
+  });},
+  async pump(){
+   if(!managed||closing||(!enabled&&!activation))return;
+   const active=[];
+   for(const id of jobs.filter(x=>x.status==='waiting').map(j=>j.id)){
+    await serial(async()=>{
+     if(closing)return;
+     const j=find(id),route=control.routes[providerOf(j)];
+     if(j.status!=='waiting'||!route.enabled||jobs.filter(x=>providerOf(x)===providerOf(j)&&usesSlot(x)).length>=route.limit)return;
+     const send=await claim(j);if(!send)return;
+     const work=send().finally(()=>outbound.delete(work));outbound.add(work);active.push(work);
+    });
+   }
+   await Promise.all(active);
+  },
+  creditJob(id){const job=jobs.find(j=>j.id===id);return job?{released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
+  pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
+  motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
+  async list(owner=null){ready();const pool=await keyPool.preview('video','aiide');const keys=await accounts();const readiness=activation?await activation.status():null;return {provider:'aiide',enabled:readiness?readiness.ready:enabled,readOnlyEnabled,capabilityVerified,credentialVerified:readiness?.ready||false,activationState:readiness?.state||'manual',availableModels:readiness?.models||[],autoActivation:!!activation,configured:keys.length>0,maxDaily:dailyCap(pool.selected),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'AIIDE public contracts 2026-11-08; local tests only, live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
   // Import a task already created on AIIDE. Only GET status and GET media; no billable POST.
   async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('AIIDE_READ_ONLY_IMPORT_DISABLED',403);
    if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('AIIDE_TASK_ID_INVALID',422);
    return serial(async()=>{
-    const existing=jobs.find(j=>j.providerTaskId===providerTaskId);if(existing)return pub(existing);
-    if(jobs.length>=500)throw bad('AIIDE_HISTORY_FULL',409);
+    const existing=jobs.find(j=>providerOf(j)==='aiide'&&j.providerTaskId===providerTaskId);if(existing)return pub(existing);
+    if(!managed&&jobs.length>=500)throw bad('AIIDE_HISTORY_FULL',409);
     const candidates=await accounts();const selected=keyId?candidates.find(k=>k.id===keyId):(candidates.length===1?candidates[0]:null);
     if(!selected)throw bad(candidates.length>1?'AIIDE_SELECT_MATCHING_ACCOUNT':'AIIDE_ACCOUNT_NOT_AVAILABLE',409);
     const secret=await keyPool.getForInternalTask(selected.id,'video','aiide');
     const a=createAiideVideoAdapter({apiKey:secret,fetchImpl,networkAllowed:true});
     // Verify visibility with the selected account before registering this task.
     const result=await a.getStatus(providerTaskId);
-    const now=new Date().toISOString();const j={id:randomBytes(12).toString('hex'),model:'AIIDE existing task',source:'imported',projectId,providerTaskId,keyId:selected.id,createdAt:now,updatedAt:now,status:result.state==='succeeded'?'download_pending':result.state,errorCode:result.errorCode||null};
+    const now=new Date().toISOString();const j={id:randomBytes(12).toString('hex'),model:'Video yang sudah ada',source:'imported',projectId,providerTaskId,keyId:selected.id,createdAt:now,updatedAt:now,status:result.state==='succeeded'?'download_pending':result.state,errorCode:result.errorCode||null};
     jobs.push(j);await save();
     if(result.state==='succeeded'){if(result.videoUrl)return download(j,result.videoUrl);j.errorCode='AIIDE_NO_VIDEO_URL';await save();}
     return pub(j);
    });
   },
-  async submit({input,consent,expectedRequestHash}={},projectId=null){ready();if(!enabled&&!activation)throw bad('AIIDE_VIDEO_DISABLED',403);if(!activation&&!capabilityVerified)throw bad('AIIDE_MODEL_PROFILE_UNVERIFIED',403);if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw bad('AIIDE_COST_CONSENT_REQUIRED',403);
-   const plan=compileAiideRequest(input,resolveAsset,{forDispatch:true});
+  async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin'){
+   ready();if(!['local_generation','motion_camera','motion_reference','workflow'].includes(source))throw bad('AIIDE_SOURCE_INVALID');
+   if(!enabled&&!activation)throw bad('AIIDE_VIDEO_DISABLED',403);
+   if(!activation&&!capabilityVerified)throw bad('AIIDE_MODEL_PROFILE_UNVERIFIED',403);
+   if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw bad('AIIDE_COST_CONSENT_REQUIRED',403);
+   if(actionId!=null&&!/^[a-zA-Z0-9_-]{16,80}$/.test(actionId))throw bad('VIDEO_ACTION_INVALID');
+   const intentHash=createHash('sha256').update(JSON.stringify([input?.model,input?.mode,input?.prompt,input?.promptLanguage??'id',input?.resolution,input?.ratio,input?.duration,input?.generateAudio,input?.watermark,input?.draft,input?.seed,input?.assets?.map(r=>[r.assetId,r.role])])).digest('hex');
+   const replay=actionId&&jobs.find(j=>ownerOf(j)===ownerId&&j.actionId===actionId);
+   if(replay?.intentHash){
+    if(replay.intentHash!==intentHash||replay.projectId!==projectId)throw bad('AIIDE_REQUEST_CHANGED',409);
+    return pub(replay);
+   }
+   const plan=await this.prepare(input,resolveAsset,{forDispatch:true});
    if(expectedRequestHash!==undefined&&expectedRequestHash!==plan.requestHash)throw bad('AIIDE_REQUEST_CHANGED',409);
    return serial(async()=>{
-    if(jobs.length>=500)throw bad('AIIDE_HISTORY_FULL',409);
-    const {selected}=await keyPool.preview('video','aiide');if(!selected)throw bad('AIIDE_NO_ACTIVE_KEY',409);
-    checkDispatch(selected,plan.requestHash);
-    const reserved=await keyPool.reserveForInternalDispatch('video','aiide',{authorize:async key=>{
-     checkDispatch(key,plan.requestHash);
-     if(activation)await activation.authorize(key.id,plan.model);
-    }});
-    const now=new Date().toISOString();const job={id:randomBytes(12).toString('hex'),model:plan.model,mode:plan.mode,projectId,source:'local_generation',keyId:reserved.keyId,requestHash:plan.requestHash,createdAt:now,updatedAt:now,status:'submission_unknown'};
-    jobs.push(job);await save(); // intent durable BEFORE paid call
-    try{
-     const a=createAiideVideoAdapter({apiKey:reserved.secret,fetchImpl,networkAllowed:enabled||!!activation});
-     const r=await a.submit(plan);job.providerTaskId=r.providerTaskId;job.status='submitted';job.errorCode=null;
-    }catch(e){job.status='submission_unknown';job.errorCode=e.code||'AIIDE_SUBMISSION_UNKNOWN';}
-    job.updatedAt=new Date().toISOString();await save();return pub(job);
+    const prior=actionId&&jobs.find(j=>ownerOf(j)===ownerId&&j.actionId===actionId);
+    if(prior){if(prior.requestHash!==plan.requestHash||prior.projectId!==projectId)throw bad('AIIDE_REQUEST_CHANGED',409);return pub(prior);}
+    if(!managed&&jobs.length>=500)throw bad('AIIDE_HISTORY_FULL',409);
+    const provider=plan.provider,route=control.routes[provider];
+    const clipKey=createHash('sha256').update(JSON.stringify([ownerId,projectId,plan.input.prompt,plan.input.duration,plan.input.assets.map(r=>[r.assetId,r.role])])).digest('hex');
+    if(expectedQuote!==undefined&&route.quote!==expectedQuote)throw bad('VIDEO_QUOTE_CHANGED',409);
+    if(managed&&(!route.enabled||(control.mode==='manual'&&provider!==control.manual)))throw bad('VIDEO_ROUTE_DISABLED',409);
+    if(!managed&&provider!=='aiide')throw bad('VIDEO_ROUTE_DISABLED',409);
+    const {selected}=await keyPool.preview('video',provider);if(!selected)throw bad('AIIDE_NO_ACTIVE_KEY',409);
+    if(!managed)checkDispatch(selected,plan.requestHash);
+    if(managed){
+     const dup=jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j));
+     if(dup)return pub(dup);
+     if(jobs.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length>=2)throw bad('VIDEO_ACCOUNT_FULL',429);
+     if(!route.quote||route.credit<route.quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
+     const committed=jobs.filter(j=>j.clipKey===clipKey&&!j.released).reduce((sum,j)=>sum+j.quote,0);
+     if(committed+route.quote>50000)throw bad('VIDEO_CLIP_BUDGET',409);
+
+    }
+    const now=new Date().toISOString();
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,createdAt:now,updatedAt:now,status:'waiting'};
+    creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:route.quote},expectedQuote);
+    const price=snapshotPrice(provider,j.model);
+    if(price)j.price={...price,at:now};
+    if(managed){route.credit-=route.quote;revision++;}
+    jobs.push(j);
+    try{await save();}catch(error){jobs.pop();releaseWaiting(j);creditLedger?.release(j.id);throw error;}
+    if(!managed){const send=await claim(j);if(send)await send();}
+    return pub(j);
    });
   },
-  async check(id){ready();if(!enabled&&!activation&&!readOnlyEnabled)throw bad('AIIDE_STATUS_CHECK_DISABLED',403);return serial(async()=>{
+  async check(id){ready();if(closing||(!enabled&&!activation&&!readOnlyEnabled))throw bad('AIIDE_STATUS_CHECK_DISABLED',403);
+   if(polling.has(id))return polling.get(id);
+   const poll=async()=>{
    const j=find(id);if(j.status==='submission_unknown')throw bad('AIIDE_MANUAL_RECONCILIATION_REQUIRED',409);
    if(done.has(j.status)&&!(j.status==='failed'&&!j.errorCode))throw bad('AIIDE_JOB_NOT_POLLABLE',409);
    if(!j.providerTaskId)throw bad('AIIDE_TASK_ID_MISSING',409);
-   const a=await adapter(j);const result=await a.getStatus(j.providerTaskId);
+   let result;
+   try{const a=await adapter(j);result=await a.getStatus(j.providerTaskId);j.pollError=null;j.retryAt=0;j.pollFailures=0;}
+   catch(e){j.pollError=e.code??'AIIDE_POLL_UNAVAILABLE';j.pollFailures=(j.pollFailures??0)+1;j.retryAt=Date.now()+Math.max(e.retryMs||0,Math.min(300000,10000*2**Math.min(j.pollFailures,5)));await save();throw e;}
    j.updatedAt=new Date().toISOString();
    if(result.state==='succeeded'){
      j.status='download_pending';await save();
-     if(!result.videoUrl){j.errorCode='AIIDE_NO_VIDEO_URL';await save();return pub(j);}
+     if(!result.videoUrl){j.errorCode='AIIDE_NO_VIDEO_URL';j.retryAt=Date.now()+60000;await save();return pub(j);}
      return download(j,result.videoUrl);
    }
-   j.status=result.state;j.errorCode=result.errorCode||null;await save();return pub(j);
-  });},
+   j.status=result.state;if(result.progress!=null)j.progress=result.progress;j.errorCode=result.errorCode||null;
+   if(result.state==='failed'){releaseWaiting(j);creditLedger?.release(j.id);}
+   await save();return pub(j);
+   };
+   const work=(managed?poll():serial(poll)).finally(()=>polling.delete(id));polling.set(id,work);return work;
+  },
   async attach(id,projectId){ready();return serial(async()=>{
    const j=find(id);
    if(!archiveVideo||j.status!=='ready')throw bad('AIIDE_MEDIA_NOT_READY',404);
@@ -148,8 +381,12 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
    if(projectId===(j.projectId??null)){j.assetId=asset.id;j.assetError=null;await save();}
    return asset;
   });},
-  async mediaPath(id){ready();const j=find(id);if(j.status!=='ready'||!/^[a-f0-9]{64}$/.test(j.mediaSha256||''))throw bad('AIIDE_MEDIA_NOT_READY',404);
+  async mediaPath(id,{preview=false}={}){ready();const j=find(id);if(j.status!=='ready'||!/^[a-f0-9]{64}$/.test(j.mediaSha256||''))throw bad('AIIDE_MEDIA_NOT_READY',404);
    const path=join(folder,'mp4',j.mediaSha256+'.mp4'),s=await stat(path);if(!s.isFile()||s.size!==j.mediaBytes)throw bad('AIIDE_MEDIA_INVALID',409);
+   if(managed&&preview){
+    let playable;try{playable=await preparePreview(path);}catch{throw bad('VIDEO_PREVIEW_CONVERSION_FAILED',503);}
+    if(playable!==path)return {path:playable,size:(await stat(playable)).size,stream:createReadStream(playable)};
+   }
    return {path,size:s.size,stream:createReadStream(path)};
   }
  });

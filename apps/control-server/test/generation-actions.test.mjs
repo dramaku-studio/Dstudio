@@ -8,17 +8,17 @@ import {randomBytes} from 'node:crypto';
 import {createLocalConsole} from '../server.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const ui=await readFile(join(root,'../ui.html'),'utf8');
-const app=(await readFile(join(root,'../app.js'),'utf8'))+(await readFile(join(root,'../internal.js'),'utf8'));
+const app=(await readFile(join(root,'../app.js'),'utf8'))+(await readFile(join(root,'../internal.js'),'utf8'))+(await readFile(join(root,'../image-studio.js'),'utf8'))+(await readFile(join(root,'../motion-studio.js'),'utf8'));
 const i18n=await readFile(join(root,'../i18n.js'),'utf8');
 
 test('every creative studio has a visible local action; paid actions remain separately gated',()=>{
  for(const [id,label] of [
-  ['storyboard-generate','Susun Storyboard'],['image-generate','Simpan Draf Gambar'],
-  ['motion-generate','Siapkan di Buat Video'],['sd-live','Hasilkan Video'],
+  ['storyboard-generate','Susun Storyboard'],['image-generate','Hasilkan Gambar'],['image-save-draft','Simpan Draf Gambar'],
+  ['motion-generate','Hasilkan Gerak'],['sd-live','Hasilkan Video'],
   ['tts-generate','Hasilkan Suara'],['film-generate','Render Film Lokal']]){
   const r=new RegExp(`<button\\b(?=[^>]*\\bid="${id}")[^>]*>${label}<\\/button>`);
   assert.match(ui,r,`${id} must be a visible button`);
-  assert(app.includes(`$('${id}').addEventListener('click'`)||app.includes(`$('${id}').onclick`),`${id} must have a handler`);
+  assert(app.includes(`$('${id}').addEventListener('click'`)||app.includes(`$('${id}').onclick`)||app.includes(`$("${id}").onclick`),`${id} must have a handler`);
   assert(i18n.includes(`['${label}'`),`${label} must be translatable`);
  }
  assert(!/id="sd-live"[^>]*\bhidden\b/.test(ui),'video action must not be hidden');

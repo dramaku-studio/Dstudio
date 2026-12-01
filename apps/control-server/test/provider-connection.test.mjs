@@ -81,3 +81,18 @@ test('local HTTP: automatic key activation, restart validation and no paid POST'
 });
 
 test('catalog model IDs cannot echo credentials or inject markup',async()=>{for(const id of [secret,'<script>alert(1)</script>']){const checker=createProviderConnectionTester({keyPools:pools(),fetchImpl:async()=>Response.json({data:[{id}]})});await assert.rejects(checker.test({keyId:'a'.repeat(24)}),{code:'KEY_CHECK_INVALID_RESPONSE'});}});
+
+test('Periksa Koneksi 888API: GET /v1/models, cocokkan 3 model rute (spec §5.7)',async()=>{
+ const secret888='disposable-888api-key-for-local-regression';
+ const pools888=()=>({list:async()=>({pools:[{keys:[{id,provider:'888api',enabled:true,group:'video'}]}]}),getForInternalTask:async(keyId,group,provider)=>{assert.equal(keyId,id);assert.equal(group,'video');assert.equal(provider,'888api');return secret888;}});
+ let calls=0;
+ const tester=createProviderConnectionTester({keyPools:pools888(),fetchImpl:async(url,options)=>{
+  calls++;assert.equal(url,'https://888api.xin/v1/models');assert.equal(options.method,'GET');assert.equal(options.headers.authorization,`Bearer ${secret888}`);assert.equal(options.body,undefined);
+  return Response.json({data:[{id:'seedance2.5-720p-lite'},{id:'seedance2.5-720-max'},{id:'seedance2.5-flash-720p'},{id:'some-other-model'}],secretEcho:secret888});
+ }});
+ const result=await tester.test({keyId:id});
+ assert.equal(result.state,'connected');assert.equal(result.modelCount,4);
+ assert.deepEqual(result.matchingVideoModels,['seedance2.5-720p-lite','seedance2.5-720-max','seedance2.5-flash-720p']);
+ assert.equal(result.generationCalls,0);assert(!JSON.stringify(result).includes(secret888));
+ assert.equal(calls,1);
+});

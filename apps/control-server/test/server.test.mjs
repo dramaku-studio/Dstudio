@@ -34,3 +34,10 @@ test('server refuses public binding and missing administrative secrets',()=>{
  assert.throws(()=>createLocalConsole({host:'0.0.0.0',adminToken:'x'.repeat(20),vaultKey:randomBytes(32).toString('base64')}),/public bind/);
  assert.throws(()=>createLocalConsole({adminToken:'short',vaultKey:randomBytes(32).toString('base64')}),/20\+/);
 });
+test('server names what is missing for a public origin',()=>{
+ const base={adminToken:'x'.repeat(20),vaultKey:randomBytes(32).toString('base64')};
+ assert.throws(()=>createLocalConsole({...base,publicOrigin:'http://contoh.trycloudflare.com',teamLogin:true,managedVideo:true}),/PUBLIC_ORIGIN_INVALID: origin harus https/);
+ assert.throws(()=>createLocalConsole({...base,publicOrigin:'https://contoh.trycloudflare.com',teamLogin:false,managedVideo:true}),/PUBLIC_ORIGIN_INVALID: teamLogin mati/);
+ assert.throws(()=>createLocalConsole({...base,publicOrigin:'https://contoh.trycloudflare.com',teamLogin:true,managedVideo:false}),/PUBLIC_ORIGIN_INVALID: managedVideo mati/);
+ assert.throws(()=>createLocalConsole({...base,publicOrigin:'https://contoh.trycloudflare.com/',teamLogin:true,managedVideo:true}),/PUBLIC_ORIGIN_INVALID: origin harus sama persis/);
+});

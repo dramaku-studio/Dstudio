@@ -65,6 +65,11 @@ test("Workflow HTTP checks auth/CSRF, restores document text, persists drafts an
       })
     ).data;
     assert.equal(r.data.brief, data.brief);
+    const previzInput = {story:data.brief,model:"Seedance2.5 · 720P（全参考）",ratio:"9:16",seconds:180,workflow:{projectId:r.projectId,revision:r.revision}};
+    const planned = await call("/api/previz/plan",previzInput);
+    assert.equal(planned.status,200);
+    assert.equal(planned.data.source.revision,r.revision);
+    assert.equal(planned.data.clips.length,6);
     const doc = await call("/api/workflow/documents", {
       projectId: r.projectId,
       expectedRevision: r.revision,
@@ -74,6 +79,7 @@ test("Workflow HTTP checks auth/CSRF, restores document text, persists drafts an
       ),
     });
     assert.equal(doc.status, 201);
+    assert.equal((await call("/api/previz/plan",previzInput)).status,409);
     const stored = doc.data.state.data.documents[0];
     assert.equal(
       (await call("/api/workflow/documents/" + stored.id)).data.text,

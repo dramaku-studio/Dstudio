@@ -19,7 +19,8 @@ async function setup(t) {
   t.after(() => rm(root, { recursive: true, force: true }));
   let project = "project-a",
     posts = 0,
-    pins = 0;
+    pins = 0,
+    prepared = null;
   const files = new Map([
     [
       "a".repeat(24),
@@ -54,7 +55,10 @@ async function setup(t) {
     }),
   };
   const submitVideo = {
-    prepare: async () => ({}),
+    prepare: async (shot) => {
+      prepared = shot;
+      return {};
+    },
     send: async () => {
       posts++;
       return { id: "job-fixture", status: "submitted" };
@@ -78,6 +82,7 @@ async function setup(t) {
     files,
     setProject: (v) => (project = v),
     posts: () => posts,
+    prepared: () => prepared,
     pins: () => pins,
   };
 }
@@ -323,6 +328,15 @@ test("LLM planning requires consent and valid active catalog; mock sends no actu
       count++;
       assert.equal(url, "https://api.aiide.com/v1/chat/completions");
       assert.equal(opts.method, "POST");
+      const request = JSON.parse(opts.body),
+        context = JSON.parse(request.messages[1].content);
+      assert.equal(
+        context.productionProfile.visualRealism,
+        "Realism / Photorealistic",
+      );
+      assert.equal(context.cameraVocabulary.length, 42);
+      assert(context.directorVocabulary.movements.includes("Slow push-in"));
+      assert.match(request.messages[0].content, /direction:/);
       return Response.json({
         choices: [
           {
@@ -380,4 +394,118 @@ test("timeline computes concurrent panels once and rejects missing panels, overl
     }).valid,
     false,
   );
+});
+
+test("director locks retain server-side look snapshots and require unlocking before edits", async (t) => {
+  const x = await setup(t);
+  let r = await ready(x),
+    d = r.data;
+  d.shots[0].direction.locked = true;
+  r = await x.save(d);
+  const snapshot = r.data.shots[0].profileSnapshot;
+  assert(snapshot);
+  d = structuredClone(r.data);
+  d.productionProfile.visualGenre = "Horror";
+  r = await x.save(d);
+  assert.deepEqual(r.data.shots[0].profileSnapshot, snapshot);
+  d = structuredClone(r.data);
+  d.shots[0].direction.move = "Slow push-in";
+  await assert.rejects(x.save(d), { code: "WORKFLOW_SHOT_LOCKED" });
+  d.shots[0].direction.locked = false;
+  await x.save(d);
+  assert.equal(
+    (await x.make().state()).data.shots[0].direction.move,
+    "Slow push-in",
+  );
+});
+test("scoped reference attach/remove persists, enforces project ownership and invalidates QC", async (t) => {
+  const x = await setup(t);
+  let r = await ready(x);
+  const requirementId = r.data.assets[0].id;
+  r = await x.store.reference({
+    projectId: r.projectId,
+    expectedRevision: r.revision,
+    assetId: "a".repeat(24),
+    requirementId,
+    scope: "shot",
+    shotId: r.data.shots[0].id,
+    role: "identity",
+  });
+  assert.equal(r.data.referenceLibrary.length, 1);
+  assert.equal(r.data.scores.length, 0);
+  assert.equal(r.approvalValid, false);
+  assert.equal((await x.make().state()).data.referenceLibrary[0].scope, "shot");
+  await assert.rejects(
+    x.store.reference({
+      projectId: r.projectId,
+      expectedRevision: r.revision,
+      assetId: "c".repeat(24),
+      scope: "project",
+      role: "prop",
+    }),
+    { code: "WORKFLOW_MASTER_MISSING" },
+  );
+  r = await x.store.removeReference({
+    projectId: r.projectId,
+    expectedRevision: r.revision,
+    id: r.data.referenceLibrary[0].id,
+  });
+  assert.equal(r.data.referenceLibrary.length, 0);
+  assert(x.files.has("a".repeat(24)));
+});
+
+test("multishot dispatch compiles the complete clip once even when a contained shot is selected", async (t) => {
+  const x = await setup(t);
+  let r = await ready(x),
+    d = r.data;
+  d.clipFormat = "multi";
+  d.shots = d.shots.slice(0, 2).map((s) => ({
+    ...s,
+    description: "An adult pauses.",
+    dialogue: "",
+    audio: "",
+    camera: "",
+    prompt: "",
+    duration: 5,
+    assetIds: [],
+    direction: {},
+  }));
+  d.scenes = d.scenes.slice(0, 1);
+  d.assets = [];
+  d.target.duration = 10;
+  d.hardGoals = [];
+  d.hardChecks = [];
+  r = await x.save(d);
+  d = r.data;
+  d.scores = d.rubric.map((c) => ({
+    id: c.id,
+    score: 9,
+    evidence: "Both shots reviewed against the storyboard.",
+  }));
+  d.qcSource = "operator";
+  r = await x.save(d);
+  r = await x.store.approve({
+    projectId: r.projectId,
+    expectedRevision: r.revision,
+    reviewer: "Fixture reviewer",
+  });
+  const input = {
+    projectId: r.projectId,
+    expectedRevision: r.revision,
+    shotId: d.shots[1].id,
+    token: "1".repeat(24),
+    settings: {},
+    consent: "I_ACCEPT_PROVIDER_CHARGES",
+  };
+  const out = await x.store.dispatch(input);
+  assert.equal(x.posts(), 1);
+  assert.equal(x.prepared().duration, 10);
+  assert.match(x.prepared().prompt, /MULTISHOT/);
+  assert.match(x.prepared().prompt, /\[5-10s\]/);
+  assert.deepEqual(
+    out.dispatches[0].shotIds,
+    d.shots.map((s) => s.id),
+  );
+  await x.store.dispatch({ ...input, shotId: d.shots[0].id });
+  assert.equal(x.posts(), 1);
 });

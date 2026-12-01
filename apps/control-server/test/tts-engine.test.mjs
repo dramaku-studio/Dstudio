@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createLocalTtsEngine,compileSpeechInput} from '../tts-engine.mjs';
 
-const sample={provider:'openai',voice:'coral',language:'id',speed:1,text:'Selamat datang di Dramasaku Studio.'};
+const sample={provider:'openai',voice:'coral',language:'id',speed:1,text:'Selamat datang di Aragi Studio.'};
 const mp3=Buffer.concat([Buffer.from('ID3'),Buffer.alloc(256,0x19)]);
 const harness=async (options={})=>{
  const root=await mkdtemp(join(tmpdir(),'ds-tts-'));

@@ -7,7 +7,7 @@ import {dirname,resolve,basename,join} from 'node:path';
 import {validateVaultKey} from './vault.mjs';
 
 const GROUPS=['creative','video'];
-const PROVIDERS=['aiide','volcengine','google','openai','other'];
+const PROVIDERS=['aiide','888api','hubmodel','volcengine','google','openai','other'];
 const STRATEGIES=['priority','round_robin'];
 const bad=(code)=>Object.assign(new Error(code),{code,status:422});
 const today=()=>new Date().toISOString().slice(0,10);

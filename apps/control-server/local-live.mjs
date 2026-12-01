@@ -1,5 +1,5 @@
 /**
- * Dramasaku Local Live Pilot — one-shot, opt-in Seedance text-to-video.
+ * Aragi Local Live Pilot — one-shot, opt-in Seedance text-to-video.
  * This is a SINGLE-OPERATOR local pilot, not a production scheduler or a spend-cap system.
  * POST ambiguity remains blocked for manual provider reconciliation; no automatic paid retries.
  */

@@ -35,6 +35,18 @@ test('uncertain submit leaves a durable, non-retryable task',async()=>{
  let hits=0;const t=await make({fetchImpl:async()=>{hits++;throw Error('network lost after provider accepted')}});
  try{const j=await t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'});assert.equal(j.status,'submission_unknown');assert.equal(hits,1);await assert.rejects(t.engine.check(j.id),{code:'AIIDE_MANUAL_RECONCILIATION_REQUIRED'});assert.equal(hits,1);}finally{await t.close();}
 });
+test('removeKey refuses a key used by an open job, then deletes it after reconcile',async()=>{
+ const t=await make({fetchImpl:async()=>{throw Error('network lost after provider accepted')}});
+ try{
+  const keyId=(await t.keys.list()).pools.find(p=>p.id==='video').keys[0].id;
+  const j=await t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'});assert.equal(j.status,'submission_unknown');
+  assert.deepEqual(await t.engine.removeKey(keyId),{deleted:false,reason:'KEY_IN_USE_BY_JOB',jobId:j.id});
+  assert.equal((await t.engine.reconcile({id:j.id,outcome:'confirmed_not_created'})).status,'failed');
+  assert.deepEqual(await t.engine.removeKey(keyId),{deleted:true,id:keyId});
+  assert.equal((await t.keys.list()).pools.flatMap(p=>p.keys).some(k=>k.id===keyId),false);
+  assert.deepEqual(await t.engine.removeKey(keyId),{deleted:false,reason:'KEY_NOT_FOUND'});
+ }finally{await t.close();}
+});
 test('never download URLs without an explicitly approved HTTPS host',()=>{
  assert.equal(approvedAiideResultUrl('https://cdn.example.com/video.mp4?sig=x',['cdn.example.com']).hostname,'cdn.example.com');
  for(const u of ['http://cdn.example.com/x.mp4','https://127.0.0.1/x.mp4','https://localhost/x.mp4','https://cdn.example.com.attacker.net/x.mp4'])assert.throws(()=>approvedAiideResultUrl(u,['cdn.example.com']));

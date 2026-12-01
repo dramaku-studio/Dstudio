@@ -26,7 +26,7 @@ export function compileSpeechInput(input){
  const body={model,voice,input:clean,response_format:'mp3',speed};
  // Language is a UI hint, not a guaranteed supported Speech API request parameter.
  const hash=createHash('sha256').update(JSON.stringify({provider,model,voice,language,speed,text:clean})).digest('hex');
- return {provider,voice,language,speed,model,requestHash:hash,characters:clean.length,payload:body};
+ return {provider,voice,language,speed,model,requestHash:hash,characters:Array.from(clean).length,payload:body};
 }
 
 async function readMp3Response(response,maxBytes=12*1024*1024){
@@ -78,17 +78,21 @@ export function createLocalTtsEngine({root,loadApiKey,fetchImpl=fetch,enabled=fa
    return {id:j.id,input:{provider:plan.provider,voice:plan.voice,language:plan.language,speed:plan.speed,text:plan.payload.input},updatedAt:j.updatedAt};
   },
   async exportDrafts(projectId){const out=[];for(const j of entries.filter(x=>x.status==='draft'&&x.hasDraftText&&x.projectId===projectId))out.push((await this.readDraft(j.id)).input);return out;},
-  async generate({input,consent}={}){ready();if(!enabled)throw fail('TTS_LIVE_DISABLED',403);if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw fail('PAID_CONSENT_REQUIRED',403);
+  ownedBy(id,projectId){ready();return entries.some(j=>j.id===id&&j.projectId===projectId);},
+  async generate({input,consent,approvedCap}={},{projectId=null,reserveCredit,releaseCredit,observeCredit}={}){ready();if(!enabled)throw fail('TTS_LIVE_DISABLED',403);if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw fail('PAID_CONSENT_REQUIRED',403);
    const plan=compileSpeechInput(input);if(!liveAvailable(plan.provider))throw fail('TTS_PROVIDER_CAPABILITY_UNVERIFIED',403);
    return serial(async()=>{
      if(entries.filter(j=>j.status!=='draft'&&j.createdAt.slice(0,10)===clock()).length>=maxDaily)throw fail('TTS_DAILY_LIMIT',429);
      if(entries.some(j=>j.status!=='draft'&&j.requestHash===plan.requestHash&&j.createdAt.slice(0,10)===clock()))throw fail('TTS_DUPLICATE_SAME_DAY',409);
      const secret=await loadApiKey(PROVIDERS[plan.provider].slot);if(typeof secret!=='string'||secret.length<12)throw fail('TTS_KEY_REQUIRED',409);
-     const now=new Date().toISOString();const job={id:randomBytes(12).toString('hex'),provider:plan.provider,model:plan.model,voice:plan.voice,language:plan.language,speed:plan.speed,characters:plan.characters,requestHash:plan.requestHash,status:'submission_unknown',createdAt:now,updatedAt:now};
-     entries.push(job);await save(); // Persist intent BEFORE paid POST. A crash is never auto-retried.
+     const now=new Date().toISOString();const job={id:randomBytes(12).toString('hex'),provider:plan.provider,model:plan.model,voice:plan.voice,language:plan.language,speed:plan.speed,characters:plan.characters,requestHash:plan.requestHash,status:'submission_unknown',projectId,createdAt:now,updatedAt:now};
+     reserveCredit?.(job.id,{studio:'voice',provider:plan.provider,model:plan.model,quantity:plan.characters},approvedCap);
+     entries.push(job);
+     try{await save();}catch(error){entries.pop();releaseCredit?.(job.id);throw error;}
      try{
       const response=await fetchImpl(PROVIDERS[plan.provider].endpoint,{method:'POST',headers:{authorization:`Bearer ${secret}`,'content-type':'application/json',accept:'audio/mpeg'},body:JSON.stringify(plan.payload),redirect:'manual',signal:AbortSignal.timeout(45_000)});
       const audio=await readMp3Response(response);
+      observeCredit?.(job.id,{requestId:response.headers.get('x-request-id'),characters:plan.characters});
       const sha=createHash('sha256').update(audio).digest('hex'),file=join(folder,`${job.id}.mp3`);
       const handle=await open(file,'wx',0o600);try{await handle.writeFile(audio);await handle.sync();}finally{await handle.close();}
       job.status='ready';job.sha256=sha;job.bytes=audio.length;job.errorCode=null;

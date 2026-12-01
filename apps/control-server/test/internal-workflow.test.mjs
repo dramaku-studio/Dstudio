@@ -7,6 +7,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import {createWorkspaceStore,portableHash} from '../workspace.mjs';
 import {createProductionStore} from '../production.mjs';
 import {createProjectPackages} from '../project-package.mjs';
+import {createWorkflowStore} from '../workflow-store.mjs';
 import {createSeedanceLocalStore} from '../../../packages/media/src/seedance-local-store.mjs';
 import {createLocalTtsEngine} from '../tts-engine.mjs';
 import {testAiideLocally} from '../aiide-local-test.mjs';
@@ -120,4 +121,34 @@ test('deleted library media detaches from reviews and timeline, drafts stay edit
   let missing;const bundle=await h.packages.export({onMissingDrafts:n=>{missing=n;}});
   assert.equal(missing,1);assert.equal(h.packages.preview(bundle).assets,0);
  }finally{await h.close();}
+});
+
+test('v2 team package preserves cinematic workflow and remaps references without transferring QC approval',async()=>{
+ const source=await harness(),target=await harness();try{
+  for(const h of [source,target]){h.workflow=createWorkflowStore({root:join(h.root,'workflow'),workspace:h.workspace,assets:h.assets});h.packages=createProjectPackages({root:h.root,workspace:h.workspace,assets:h.assets,production:h.production,tts:h.tts,workflow:h.workflow});}
+  const file=await source.assets.addAsset(png,'character.png',{projectId:source.projectId});await source.assets.bindReference(file.id,'https://cdn.example.com/private.png?signature=DO-NOT-EXPORT');
+  let r=await source.workflow.state(),d=r.data;d.title='Cinematic handoff';d.brief='An adult returns to a studio.';d.productionProfile.visualGenre='Film fantasi';d.clipFormat='auto';d.assets=[{id:'hero',name:'Rani',kind:'character',description:'Approved design',choice:'existing',assetId:file.id,sha256:file.sha256}];d.scenes=[{id:'scene1',title:'Arrival',summary:''}];d.shots=[{id:'shot1',sceneId:'scene1',title:'Door',description:'Rani enters.',duration:5,assetIds:['hero'],direction:{locked:true,move:'Slow push-in'}}];d.target.duration=5;d.referenceLibrary=[{id:'ref1',assetId:file.id,sha256:file.sha256,name:file.name,requirementId:'hero',scope:'mapped',role:'identity'}];
+  await source.workflow.save({projectId:r.projectId,expectedRevision:r.revision,data:d});
+  const bundle=await source.packages.export();assert.equal(bundle.version,2);assert.equal(bundle.payload.workflow.clipFormat,'auto');assert(!JSON.stringify(bundle).includes('DO-NOT-EXPORT'));assert.equal(bundle.payload.workflow.scores.length,0);
+  const state=await target.production.state();await target.packages.import({bundle,replace:true,expectedCurrentInputHash:state.projectHash,expectedProductionRevision:state.revision});
+  const imported=await target.workflow.state();assert.equal(imported.data.title,d.title);assert.equal(imported.approvalValid,false);assert.equal(imported.data.productionProfile.visualGenre,'Film fantasi');assert.equal(imported.data.shots[0].profileSnapshot.visualGenre,'Film fantasi');
+  assert.notEqual(imported.data.referenceLibrary[0].assetId,file.id);assert.equal(imported.data.referenceLibrary[0].assetId,imported.data.assets[0].assetId);assert.deepEqual((await target.assets.readAsset(imported.data.assets[0].assetId)).bytes,png);
+ }finally{await source.close();await target.close();}
+});
+
+test('image direction and ordered references persist, transfer in team packages and reject other-project media',async()=>{
+ const a=await harness(),b=await harness();try{
+  const first=await a.assets.addAsset(png,'identity.png',{projectId:a.projectId}),second=await a.assets.addAsset(png,'room.png',{projectId:a.projectId});
+  const imageSpec={grade:'ARAGI FL C01 | Teras Kota Biru Redup',size:'Close-up',framing:'Over-the-shoulder',angle:'Low angle',references:[second.id,first.id]};
+  await a.production.brief({...await a.expected(),kind:'image',prompt:'An adult listens at the doorway.',imageSpec});
+  assert.deepEqual((await a.production.state()).briefs[0].imageSpec,imageSpec);
+  const bundle=await a.packages.export();assert.equal(bundle.payload.assets.length,2);await b.packages.import({bundle,replace:true,expectedCurrentInputHash:(await b.production.state()).projectHash,expectedProductionRevision:(await b.production.state()).revision});
+  const imported=(await b.production.state()).briefs[0];assert.equal(imported.imageSpec.size,'Close-up');assert.equal(imported.imageSpec.grade,imageSpec.grade);assert.notEqual(imported.imageSpec.references[0],second.id);assert.equal(b.assets.resolveAsset(imported.imageSpec.references[0]).name,'room.png');assert.equal(b.assets.resolveAsset(imported.imageSpec.references[0]).retention,'project_master');
+  const other=await a.assets.addAsset(png,'private.png',{projectId:'another-project'});await assert.rejects(a.production.brief({...await a.expected(),kind:'image',prompt:'Test ownership.',imageSpec:{...imageSpec,references:[other.id]}}),{code:'IMAGE_REFERENCE_MISSING'});
+  await a.assets.removeAsset(first.id,a.projectId);await a.production.pruneMissingAssets();assert.deepEqual((await a.production.state()).briefs[0].imageSpec.references,[second.id]);
+ }finally{await a.close();await b.close();}
+});
+
+test('motion drafts persist and portable references remap while unsupported dedicated motion remains a draft',async()=>{
+ const a=await harness(),b=await harness();try{const image=await a.assets.addAsset(png,'character.png',{projectId:a.projectId}),clip=await a.assets.addAsset(video,'driving.mp4',{projectId:a.projectId});const motionSpec={mode:'character',imageId:image.id,videoId:clip.id,cameraMove:'Locked camera',sceneSource:'video'};await a.production.brief({...await a.expected(),kind:'motion',prompt:'Preserve the character and requested performance.',motionSpec});assert.equal((await a.production.state()).briefs[0].motionSpec.mode,'character');const bundle=await a.packages.export();const state=await b.production.state();await b.packages.import({bundle,replace:true,expectedCurrentInputHash:state.projectHash,expectedProductionRevision:state.revision});const imported=(await b.production.state()).briefs[0].motionSpec;assert.equal(imported.mode,'character');assert.notEqual(imported.imageId,image.id);assert.equal(b.assets.resolveAsset(imported.videoId).name,'driving.mp4');assert.equal(b.assets.resolveAsset(imported.videoId).retention,'project_master');}finally{await a.close();await b.close();}
 });

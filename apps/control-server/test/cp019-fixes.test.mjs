@@ -131,7 +131,7 @@ test('F4: long storyboard prompts remain intact and can be edited into a valid v
   const helper=source.slice(source.indexOf('function transferVideoPrompt('),source.indexOf('function renderWorkspace('));
   function element(tag){return {tag,children:[],value:'',events:{},attributes:{},append(...nodes){this.children.push(...nodes);},setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,fn){this.events[k]=fn;}};}
   const catalog=(await h.request('/api/seedance/catalog')).body;let navigation=null;const destination={value:'untouched'};
-  const context={document:{createElement:element},sdCatalog:catalog,$:()=>destination,openView:view=>{navigation=view;},sdText:()=>{}};vm.createContext(context);vm.runInContext(helper,context);
+  const context={document:{createElement:element},sdCatalog:catalog,sdPromptPaint(){},$:()=>destination,openView:view=>{navigation=view;},sdText:()=>{}};vm.createContext(context);vm.runInContext(helper,context);
   context.prompt=original;const ui=vm.runInContext('createStoryboardPromptEditor(prompt,"SC-001-SH-01")',context);
   const editor=ui.children[0].children[0],counter=ui.children[1],button=ui.children[2];
   assert.equal(editor.value,original,'never silently truncate the story or dialogue');assert.equal(button.disabled,true);assert.match(counter.textContent,/Ringkas/);

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {createLocalConsole} from '../server.mjs';
 const mp3=Buffer.concat([Buffer.from('ID3'),Buffer.alloc(256,0x18)]);
-const sample={provider:'openai',voice:'coral',language:'id',speed:1,text:'Halo dari Dramasaku Studio.'};
+const sample={provider:'openai',voice:'coral',language:'id',speed:1,text:'Halo dari Aragi Studio.'};
 const harness=async(opts={})=>{
  const root=await mkdtemp(join(tmpdir(),'ds-tts-http-'));
  let calls=0;

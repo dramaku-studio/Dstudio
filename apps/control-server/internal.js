@@ -11,16 +11,16 @@ const internalExpected=()=>({expectedProjectHash:internalState?.projectHash??nul
 async function internalChange(action,body,statusId){try{await api('/api/production/'+action,{method:'POST',body:{...body,...internalExpected()}});await internalReload();if(statusId&&action!=='render')$(statusId).textContent='Tersimpan di proyek lokal.';return true;}catch(e){if(statusId)$(statusId).textContent=studioError(e);return false;}}
 function internalMedia(asset){
  const el=document.createElement(asset.kind==='image'?'img':asset.kind==='video'?'video':'audio');
- el.src=asset.generatedJobId?'/api/aiide-video/jobs/'+asset.generatedJobId+'/media':`/api/seedance/assets/${asset.id}/media`;el.className='internal-media';
+ el.src=asset.generatedJobId?'/api/video/jobs/'+asset.generatedJobId+'/media':`/api/media/assets/${asset.id}/media`;el.className='internal-media';
  if(asset.kind==='image')el.alt=asset.name;else{el.controls=true;el.preload='metadata';}
  return el;
 }
 async function internalUpload(inputId,statusId){
  const files=[...$(inputId).files];if(!files.length){$(statusId).textContent='Pilih file dari komputer terlebih dahulu.';return;}
  try{for(const file of files){
-  const response=await fetch('/api/seedance/assets',{method:'POST',headers:{'content-type':'application/octet-stream','x-dramasaku-csrf':csrf,'x-asset-name':encodeURIComponent(file.name)},credentials:'same-origin',body:file});
-  const result=await response.json();if(!response.ok)throw Error(result.error);await api(`/api/seedance/assets/${result.asset.id}/inspect`,{method:'POST',body:{}});
- }$(inputId).value='';await sdRefresh();await internalReload();$(statusId).textContent='Media lokal tersimpan dan terbaca. Tidak diunggah ke provider.';}catch(e){$(statusId).textContent=studioError(e);await sdRefresh();await internalReload();}
+  const response=await fetch('/api/media/assets',{method:'POST',headers:{'content-type':'application/octet-stream','x-dramasaku-csrf':csrf,'x-asset-name':encodeURIComponent(file.name)},credentials:'same-origin',body:file});
+  const result=await response.json();if(!response.ok)throw Error(result.error);await api(`/api/media/assets/${result.asset.id}/inspect`,{method:'POST',body:{}});
+ }$(inputId).value='';await sdRefresh();await internalReload();$(statusId).textContent='Media lokal tersimpan dan terbaca.';}catch(e){$(statusId).textContent=studioError(e);await sdRefresh();await internalReload();}
 }
 function paintAssetLibrary(){
  const grid=$('library-items');grid.replaceChildren();
@@ -31,7 +31,7 @@ function paintAssetLibrary(){
   const remove=internalButton('🗑',async()=>{
    if(!confirm('Hapus '+asset.name+' dari pustaka lokal? Klip dan review yang memakainya akan dilepas.'))return;
    try{
-    await api('/api/seedance/assets/'+asset.id,{method:'DELETE'});
+    await api('/api/media/assets/'+asset.id,{method:'DELETE'});
     await sdRefresh();await internalReload();
     $('library-status').textContent=asset.name+' dihapus.';
    }catch(e){$('library-status').textContent=studioError(e);}
@@ -41,13 +41,13 @@ function paintAssetLibrary(){
   const limit=new Date(asset.expiresAt||Date.parse(asset.createdAt)+72*3600000);
   card.append(preview,internalNode('strong',asset.name),internalNode('small',asset.retention==='project_master'?'Master proyek · tersimpan sampai dihapus':'Hapus otomatis '+limit.toLocaleString()));
   if(asset.generatedJobId){
-   const link=internalNode('a','Unduh MP4');link.href='/api/aiide-video/jobs/'+asset.generatedJobId+'/media?download=1';link.download=asset.name;
-   card.append(internalNode('small','Hasil generate AIIDE'),link);
+   const link=internalNode('a','Unduh MP4');link.href='/api/video/jobs/'+asset.generatedJobId+'/media?download=1';link.download=asset.name;
+   card.append(internalNode('small','Hasil video'),link);
   }
   if(asset.kind!=='audio'||asset.mime==='audio/mpeg'){
    card.append(internalButton('Lampirkan ke video',async()=>{
     try{
-     if(!asset.inspected)Object.assign(asset,(await api('/api/seedance/assets/'+asset.id+'/inspect',{method:'POST',body:{}})).asset);
+     if(!asset.inspected)Object.assign(asset,(await api('/api/media/assets/'+asset.id+'/inspect',{method:'POST',body:{}})).asset);
      if(!sdAcceptsAsset(asset)&&!internalSelectMode('reference',asset.kind)){
       $('library-status').textContent='Pilih model yang mendukung jenis media ini.';return;
      }
@@ -73,7 +73,7 @@ async function refreshAssetGallery(){
  if(!csrf||location.hash!=='#assets'||document.hidden||libraryUpdating)return;
  libraryUpdating=true;
  try{
-  const latest=await api('/api/seedance/assets');
+  const latest=await api('/api/media/assets');
   if(latest.assets.length!==sdAssets.length||latest.assets.some((asset,i)=>asset.id!==sdAssets[i].id)){
    await sdRefresh();await internalReload();
   }
@@ -87,7 +87,7 @@ function internalPaintMedia(){
  paintAssetLibrary();
  const images=$('image-library'),voices=$('voice-library');images.replaceChildren();voices.replaceChildren();
  for(const a of sdAssets){
-  if(a.kind==='image'){const card=internalNode('article',undefined,'internal-media-card');card.append(internalMedia(a),internalNode('strong',a.name),internalButton('Gunakan sebagai Frame Awal',()=>{if(!internalSelectMode('image_to_video'))return;sdChosen=[{assetId:a.id,role:'first_frame'}];sdRevise();}));images.append(card);}
+  if(a.kind==='image'){const card=internalNode('article',undefined,'internal-media-card');card.append(internalMedia(a),internalNode('strong',a.name),internalButton('Lampirkan gambar',()=>window.AragiImageStudio?.attach(a.id)),internalButton('Gunakan sebagai Frame Awal',()=>{if(!internalSelectMode('image_to_video'))return;sdChosen=[{assetId:a.id,role:'first_frame'}];sdRevise();}));images.append(card);}
   if(a.kind==='audio'){const card=internalNode('article',undefined,'internal-media-card');card.append(internalNode('strong',a.name),internalMedia(a));voices.append(card);}
  }
  if(!images.children.length)images.textContent='Belum ada gambar lokal.';if(!voices.children.length)voices.textContent='Belum ada audio lokal.';
@@ -100,19 +100,19 @@ function internalSelectMode(mode,kind){
  const entitled=choices.filter(model=>sdLiveConfiguration?.availableModels?.includes(model.id));
  const candidates=entitled.length?entitled:choices;
  const model=candidates.find(model=>model.id===$('sd-model').value)||candidates[0];
- if(!model){$('motion-status').textContent='Mode ini belum didokumentasikan AIIDE.';return false;}
+ if(!model){$('motion-status').textContent='Mode ini belum tersedia.';return false;}
  const before=sdTags();
  $('sd-model').value=model.id;
  sdOptions('sd-mode',sdCatalog.modes,mode);
  sdRevise();
  sdRemapPromptTags(before);
  sdText('sd-live-status',videoLiveHelp(sdLiveConfiguration));
- openView('video-studio');sdText('sd-plan-status','Siapkan referensi, lalu Uji Mode Lokal. Generate AI memerlukan key valid dan persetujuan biaya.');return true;
+ openView('video-studio');sdText('sd-plan-status','Siapkan referensi dan periksa biaya sebelum mengirim.');return true;
 }
 function internalPaintBriefs(){
  for(const [kind,id,target] of [['image','image-briefs','image-prompt'],['motion','motion-briefs','motion-prompt']]){
   const list=$(id);list.replaceChildren();for(const b of internalState.briefs.filter(b=>b.kind===kind)){
-   const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',`${b.shotId||'Draf'} · ${new Date(b.createdAt).toLocaleString()}`),internalButton('Buka Draf',()=>{if($(target).value.trim()&&!confirm('Ganti isian yang belum disimpan dengan draf ini?'))return;$(target).value=b.prompt;if(kind==='image'){$('image-shot').value=b.shotId||'';updatePromptCount('image-prompt');}}));list.append(row);
+   const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',`${b.shotId||'Draf'} · ${new Date(b.createdAt).toLocaleString()}`),internalButton('Buka Draf',()=>{if($(target).value.trim()&&!confirm('Ganti isian yang belum disimpan dengan draf ini?'))return;$(target).value=b.prompt;if(kind==='image'){if(window.AragiImageStudio)window.AragiImageStudio.restore(b);else{$('image-shot').value=b.shotId||'';updatePromptCount('image-prompt');}}else if(kind==='motion')window.AragiMotionStudio?.restore(b);}));list.append(row);
   }
  }
 }
@@ -128,8 +128,8 @@ function internalPaintReviews(){
   const action=decision=>internalChange('review',{assetId:a.id,decision,reviewer:$('reviewer-name').value,note:$('review-note').value},'review-status');
   card.append(internalButton('Setujui Aset',()=>action('approved')),internalButton('Minta Revisi',()=>action('revision')));
   if(current&&r.decision==='approved'&&a.kind!=='audio'){
-   card.append(internalButton('Pakai di Studio Film',()=>{
-    $('film-asset').value=a.id;$('film-asset').dispatchEvent(new Event('change'));openView('film-studio');
+   card.append(internalButton('Pakai di Studio Previz',()=>{
+    $('film-asset').value=a.id;$('film-asset').dispatchEvent(new Event('change'));$('previz-assembly').open=true;openView('previz-studio');
    }));
   }
   grid.append(card);
@@ -170,7 +170,7 @@ function internalPaintTimeline(){
 }
 function internalShowRender(r){const url=`/api/production/renders/${r.id}/media`;$('film-player').src=url;$('film-player').load();$('film-download').href=url;$('film-download').hidden=false;$('film-status').textContent=`Film lokal siap · ${r.duration} detik${r.current?'':' · versi sebelumnya'}.`;}
 function internalPaintWorkflow(){
- const p=internalState,rows=[['Cerita & storyboard',p.projectHash?`${p.shotCount} shot tersimpan`:'Belum disimpan','projects'],['Referensi & draf',`${sdAssets.length} media lokal`,'assets'],['Review aset',`${p.approvedAssets} aset disetujui untuk versi ini`,'approvals'],['Susunan & render',`${p.timeline.clips.length} klip tersimpan; ${p.renders.filter(r=>r.status==='ready'&&r.current).length} render terkini`,'film-studio'],['Handoff tim','Ekspor paket proyek dan unduh MP4','projects']];
+ const p=internalState,rows=[['Cerita & storyboard',p.projectHash?`${p.shotCount} shot tersimpan`:'Belum disimpan','projects'],['Referensi & draf',`${sdAssets.length} media lokal`,'assets'],['Review aset',`${p.approvedAssets} aset disetujui untuk versi ini`,'approvals'],['Susunan & render',`${p.timeline.clips.length} klip tersimpan; ${p.renders.filter(r=>r.status==='ready'&&r.current).length} render terkini`,'previz-studio'],['Handoff tim','Ekspor paket proyek dan unduh MP4','projects']];
  const grid=$('production-workflow');grid.replaceChildren();for(const [title,status,view] of rows){const c=internalNode('article',undefined,'internal-step');c.append(internalNode('h3',title),internalNode('p',status),internalButton('Buka',()=>openView(view)));grid.append(c);}
  $('stage').textContent=p.projectHash?'Proyek lokal aktif':'Belum ada proyek';$('stagedetail').textContent=p.projectName||'Simpan cerita untuk memulai.';$('shots').textContent=String(p.shotCount);
 }
@@ -192,6 +192,22 @@ function internalPaintHistory(){
   const row=internalNode('div',undefined,'activity-item');
   row.append(internalNode('span',label),internalButton('Buka Draf',()=>sdOpenDraft(draft.id)));drafts.append(row);
  }
+ for(const b of internalState?.briefs||[]){
+  if(!['image','motion'].includes(b.kind))continue;
+  const label=videoText(b.kind==='image'?'Gambar':'Gerak',b.kind==='image'?'Image':'Motion')+' · '+(b.shotId||b.prompt.slice(0,50));
+  if(!matches(label))continue;
+  const row=internalNode('div',undefined,'activity-item');
+  row.append(internalNode('span',label),internalButton(videoText('Buka draf','Open draft'),()=>{
+   const image=b.kind==='image';
+   if($(image?'image-prompt':'motion-prompt').value.trim()&&!confirm(videoText('Ganti isian yang sedang dibuka?','Replace the current input?')))return;
+   openView(image?'image-studio':'motion-studio');
+   (image?window.AragiImageStudio:window.AragiMotionStudio).restore(b);
+  }));drafts.append(row);
+ }
+ for(const job of ttsSavedDrafts){
+  const label=videoText('Suara','Voice')+' · '+new Date(job.createdAt).toLocaleString();if(!matches(label))continue;
+  const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',label),internalButton(videoText('Buka draf','Open draft'),()=>{openView('voice-studio');ttsOpenDraft(job.id).catch(e=>ttsMessage(e.message));}));drafts.append(row);
+ }
  const filter=$('history-job-filter').value;
  for(const job of sdLiveConfiguration?.jobs||[]){
   const group=job.status==='ready'?'ready':sdPollable.has(job.status)&&!job.errorCode?'active':'check';
@@ -204,13 +220,13 @@ function internalPaintHistory(){
   jobs.append(row);
  }
  if(!events.children.length)events.textContent=term?'Tidak ada aktivitas yang cocok.':'Belum ada aktivitas produksi tersimpan.';
- if(!drafts.children.length)drafts.textContent=term?'Tidak ada draf yang cocok.':'Belum ada draf video.';
+ if(!drafts.children.length)drafts.textContent=term?'Tidak ada draf yang cocok.':'Belum ada draf tersimpan.';
  if(!jobs.children.length)jobs.textContent=term||filter?'Tidak ada tugas yang cocok.':'Belum ada tugas video di perangkat ini.';
 }
 $('history-search').addEventListener('input',internalPaintHistory);
 $('history-job-filter').addEventListener('change',internalPaintHistory);
 async function internalReload(){
- const state=await api('/api/production'),previous=internalState;internalState=state;
+ const state=await api('/api/production'),previous=internalState;internalState=state;window.AragiImageStudio?.syncProject(state.projectId);window.AragiMotionStudio?.onProject(state.projectId);
  if(previous?.projectId!==state.projectId){$('film-player').pause();$('film-player').removeAttribute('src');$('film-player').load();$('film-download').hidden=true;}
  if(internalDirty){
   internalTimeline=internalTimeline.filter(clip=>sdAssets.some(a=>a.id===clip.assetId));
@@ -226,33 +242,27 @@ async function internalReload(){
  else if(state.renders[0]?.status==='failed')$('film-status').textContent='Render gagal. Periksa FFmpeg dan media pada Status Studio. Sumber tetap tersimpan.';
  else if(state.renders[0]?.status==='ready'&&!$('film-player').getAttribute('src'))internalShowRender(state.renders[0]);
  clearTimeout(internalPoll);internalPoll=active?setTimeout(()=>internalReload().catch(e=>{$('film-status').textContent=studioError(e);}),1500):null;
- for(const id of ['team-export','team-import','image-generate','motion-save','motion-generate','film-add','film-save'])$(id).disabled=!state.projectHash&&id!=='team-import';
+ for(const id of ['team-export','team-import','image-save-draft','motion-save','film-add','film-save'])$(id).disabled=!state.projectHash&&id!=='team-import';
 }
 async function internalReadiness(){
  internalSystem=await api('/api/studio/status');const s=internalSystem,ready=s.tools.every(t=>t.available),grid=$('studio-readiness');grid.replaceChildren();
- const rows=[['Cerita & storyboard','Siap lokal: simpan, edit, impor/ekspor cerita.'],['Video AIIDE',`${s.modelCount} profil model; validasi, draf, tes transport lokal. Generate berbayar ${s.paidVideoEnabled?'AKTIF':'OFF'}.`],['Gambar & gerak','Draf, referensi lokal, dan kirim ke mode video yang sesuai. Generate gambar AI OFF.'],['Suara','Draf narasi dan impor MP3/WAV tersedia. Generate TTS '+(s.paidTtsEnabled?'AKTIF.':'OFF.')],['Review & riwayat','Tersimpan lintas restart; review mengikuti versi cerita dan aset.'],['Film lokal',ready?'FFmpeg/FFprobe tersedia; susun dan render media yang disetujui.':'Belum siap render: pasang '+s.tools.filter(t=>!t.available).map(t=>t.detail||t.name).join(', ')+'.'],['Berbagi proyek','Paket lintas Dramasaku/Aragi; media maksimal 64 MB. Kredensial tidak disertakan.'],['Lingkup penggunaan','Satu operator per komputer. Berbagi paket secara manual; bukan server multiuser.']];
+ const rows=[['Cerita & storyboard','Siap lokal: simpan, edit, impor/ekspor cerita.'],['Video',`${s.modelCount} profil model; validasi, draf, tes transport lokal. Generate berbayar ${s.paidVideoEnabled?'AKTIF':'OFF'}.`],['Studio Gambar',s.paidImageEnabled?'Generate gambar tersedia: prompt, referensi, hasil dan unduhan.':'Draf dan referensi siap. Generate memerlukan key gambar dengan model gambar yang didukung.'],['Studio Gerak','Gerak Kamera dan referensi gerak memakai API video. Kontrol karakter khusus belum didukung; draf tetap dapat disiapkan.'],['Suara','Draf narasi dan impor MP3/WAV tersedia. Generate TTS '+(s.paidTtsEnabled?'AKTIF.':'OFF.')],['Review & riwayat','Tersimpan lintas restart; review mengikuti versi cerita dan aset.'],['Film lokal',ready?'FFmpeg/FFprobe tersedia; susun dan render media yang disetujui.':'Belum siap render: pasang '+s.tools.filter(t=>!t.available).map(t=>t.detail||t.name).join(', ')+'.'],['Berbagi proyek','Paket lintas Dramasaku/Aragi; media maksimal 64 MB. Kredensial tidak disertakan.'],['Lingkup penggunaan','Satu operator per komputer. Berbagi paket secara manual; bukan server multiuser.']];
  for(const [title,detail] of rows){const card=internalNode('article');card.append(internalNode('strong',title),internalNode('p',detail));grid.append(card);}
  internalRenderReadiness();
  $('studio-status-message').textContent=`Versi ${s.version} · pemeriksaan lokal selesai.`;
 }
 const internalCoreRefresh=refresh;
-refresh=async function(){await internalCoreRefresh();if(csrf){await internalReadiness();await internalReload();}};
-const internalTtsLoad=ttsLoad;
-ttsLoad=async function(){await internalTtsLoad();const status=await api('/api/tts/status'),provider=status.providers.find(p=>p.id===$('tts-provider').value);$('tts-generate').disabled=!(provider?.configured&&provider?.liveAvailable&&status.usedToday<status.maxDaily);};
-$('image-generate').onclick=()=>internalChange('brief',{kind:'image',prompt:$('image-prompt').value,shotId:$('image-shot').value||null},'image-status');
-$('motion-save').onclick=()=>internalChange('brief',{kind:'motion',prompt:$('motion-prompt').value},'motion-status');
-$('motion-generate').onclick=()=>{const prompt=$('motion-prompt').value.trim();if(!prompt){$('motion-status').textContent='Tulis arahan gerak terlebih dahulu.';return;}if(internalSelectMode('image_to_video'))transferVideoPrompt(prompt,'motion-status');};
+refresh=async function(){await internalCoreRefresh();if(csrf){if(adminView())await internalReadiness();await internalReload();}};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>internalSelectMode(b.dataset.mode));
-$('image-upload-button').onclick=()=>internalUpload('image-upload','image-status');
 $('voice-upload-button').onclick=()=>internalUpload('voice-upload','tts-message');
-$('film-asset').onchange=async()=>{try{const {asset}=await api(`/api/seedance/assets/${$('film-asset').value}/inspect`,{method:'POST',body:{}});$('film-start').value='0';$('film-duration').value=String(Math.min(3,asset.durationSeconds||3));}catch(e){$('film-status').textContent=studioError(e);}};
-$('film-add').onclick=async()=>{try{const {asset}=await api(`/api/seedance/assets/${$('film-asset').value}/inspect`,{method:'POST',body:{}});const start=Number($('film-start').value),duration=Number($('film-duration').value);if(!Number.isFinite(start)||start<0||!Number.isFinite(duration)||duration<1||duration>60||(asset.kind==='video'&&start+duration>asset.durationSeconds+0.1)||(asset.kind==='image'&&start!==0))throw Error('CLIP_RANGE_INVALID');if(internalTimeline.length>=24)throw Error('TIMELINE_INVALID');internalTimeline.push({assetId:asset.id,start,duration});internalDirty=true;internalPaintTimeline();}catch(e){$('film-status').textContent=studioError(e);}};
+$('film-asset').onchange=async()=>{try{const {asset}=await api(`/api/media/assets/${$('film-asset').value}/inspect`,{method:'POST',body:{}});$('film-start').value='0';$('film-duration').value=String(Math.min(3,asset.durationSeconds||3));}catch(e){$('film-status').textContent=studioError(e);}};
+$('film-add').onclick=async()=>{try{const {asset}=await api(`/api/media/assets/${$('film-asset').value}/inspect`,{method:'POST',body:{}});const start=Number($('film-start').value),duration=Number($('film-duration').value);if(!Number.isFinite(start)||start<0||!Number.isFinite(duration)||duration<1||duration>60||(asset.kind==='video'&&start+duration>asset.durationSeconds+0.1)||(asset.kind==='image'&&start!==0))throw Error('CLIP_RANGE_INVALID');if(internalTimeline.length>=24)throw Error('TIMELINE_INVALID');internalTimeline.push({assetId:asset.id,start,duration});internalDirty=true;internalPaintTimeline();}catch(e){$('film-status').textContent=studioError(e);}};
 $('film-audio').onchange=()=>{internalAudio=$('film-audio').value||null;internalDirty=true;internalPaintTimeline();};
 $('film-save').onclick=async()=>{const saved=await internalChange('timeline',{clips:internalTimeline,audioAssetId:$('film-audio').value||null},'film-status');if(saved){internalDirty=false;await internalReload();}};
 $('film-generate').onclick=async()=>{if(internalDirty){$('film-status').textContent='Simpan susunan terbaru sebelum render.';return;}if(!internalSystem?.tools.every(t=>t.available)){openView('audit');await internalReadiness();return;}await internalChange('render',{},'film-status');};
-$('studio-status-refresh').onclick=async()=>{try{await internalReadiness();await internalReload();}catch(e){$('studio-status-message').textContent=studioError(e);}};
+$('studio-status-refresh').onclick=async()=>{try{if(adminView())await internalReadiness();await internalReload();}catch(e){$('studio-status-message').textContent=studioError(e);}};
 $('studio-logout').onclick=async()=>{if(!confirm('Keluar dari sesi lokal? Simpan isian terlebih dahulu.'))return;await api('/api/logout',{method:'POST',body:{}});location.reload();};
-$('team-export').onclick=async()=>{try{const r=await fetch('/api/project-package/export',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error((await r.json()).error);const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='dramasaku-project.studio.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('team-status').textContent='Paket tim diunduh. API key, task provider, dan alamat referensi provider tidak disertakan.';const skipped=Number(r.headers.get('x-skipped-video-drafts'));if(skipped)$('team-status').textContent+=' '+skipped+' draf video dengan lampiran hilang hanya tersedia di riwayat lokal.';}catch(e){$('team-status').textContent=studioError(e);}};
+$('team-export').onclick=async()=>{try{const r=await fetch('/api/project-package/export',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error((await r.json()).error);const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='aragi-project.studio.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('team-status').textContent='Paket tim diunduh. API key, task provider, dan alamat referensi provider tidak disertakan.';const skipped=Number(r.headers.get('x-skipped-video-drafts'));if(skipped)$('team-status').textContent+=' '+skipped+' draf video dengan lampiran hilang hanya tersedia di riwayat lokal.';}catch(e){$('team-status').textContent=studioError(e);}};
 $('team-import').onclick=()=>$('team-file').click();
 $('team-file').onchange=async()=>{const f=$('team-file').files?.[0];if(!f)return;try{if(f.size>94_000_000)throw Error('PACKAGE_LIMIT');const bundle=JSON.parse(await f.text()),preview=await api('/api/project-package/preview',{method:'POST',body:bundle}),current=await api('/api/workspace'),state=await api('/api/production');
  if(!confirm(`Impor proyek “${preview.projectName}” dengan ${preview.assets} media, ${preview.videoDrafts} draf video, dan ${preview.voiceDrafts} draf suara? Proyek aktif diganti; paket cadangan dibuat. Isian yang belum disimpan akan hilang. Review perlu dikonfirmasi ulang.`))return;
