@@ -1,4 +1,4 @@
-# Dramasaku Studio — CP022 AIIDE Model Plaza (0.8.0)
+# Dramasaku Studio (0.8.0)
 
 Repositori utama untuk pembaruan tim adalah [dramaku-studio/Dstudio](https://github.com/dramaku-studio/Dstudio). [Checkpoint CP027](checkpoints/CP027_REPO_BASELINE.md).
 
@@ -6,7 +6,7 @@ Repositori utama untuk pembaruan tim adalah [dramaku-studio/Dstudio](https://git
 
 Jalankan `npm run dev`. Masuk dengan password awal `654321`. Di **Pengaturan → Ganti Password**, isi password lama dan password baru minimal enam karakter yang mencakup huruf, angka, dan simbol. Password berlaku bersama untuk instalasi ini. Setelah diganti, seluruh sesi masuk kembali.
 
-Di **Kunci API**, tempel key. Format OpenAI Project/Service Account dan Google API key tertentu dikenali otomatis. Untuk format ambigu, pilih penerbit sebelum pemeriksaan katalog. AIIDE, OpenAI dan Google mendukung pemeriksaan katalog. Engine video berbayar menggunakan AIIDE dengan konfirmasi biaya per permintaan.
+Di **Kunci API**, tempel key. Format OpenAI Project/Service Account dan Google API key tertentu dikenali otomatis. Untuk format ambigu, pilih penerbit sebelum pemeriksaan katalog. Hubmodel, OpenAI dan Google mendukung pemeriksaan katalog. Engine video berbayar menggunakan Hubmodel dengan konfirmasi biaya per permintaan.
 
 
 **Panduan PDF untuk tim:** [Instalasi Dramasaku v0.8.0 - Windows/macOS](docs/guides/Panduan_Install_Dramasaku_Studio_v0.8.0.pdf). Mulai dengan tes lokal; jangan generate berbayar sebelum persetujuan. PDF dan ZIP aplikasi juga tersedia bersama di [rilis v0.8.0](https://github.com/warkai-id/dramasakustudio/releases/tag/v0.8.0).
@@ -14,17 +14,17 @@ Di **Kunci API**, tempel key. Format OpenAI Project/Service Account dan Google A
 Untuk tim yang bekerja di komputer masing-masing dan bertukar berkas proyek.
 Jalankan `npm run dev`, buka `http://127.0.0.1:4184`, lalu masukkan password tim. Node.js 22/24 dan FFmpeg + FFprobe di PATH diperlukan. Mode lokal tidak memerlukan npm install atau PostgreSQL.
 
-Integrasi CP022 menambahkan enam model Dreamina/Seedance Mini/2.5, daftar model akun, dan pemindahan key yang belum digunakan ke kelompok Video. [Detail integrasi dan batas parameter](docs/CP022_AIIDE_MODEL_PLAZA.md).
+Video memakai 4 profil model Hubmodel (Seedance 2.5) — satu-satunya provider aktif. [Dokumen reset 1 Des 2026](docs/DRAMASAKU_RESET_2026-12-01.md).
 
 Baca [MULAI_DI_SINI.txt](MULAI_DI_SINI.txt) untuk alur kerja, instalasi, upgrade, pemulihan cadangan, dan batas pemakaian.
 
-- Video: 20 profil model AIIDE, pilihan mode per model, referensi berperan, validasi, draf lengkap, dan Uji Mode Lokal tanpa jaringan provider.
+- Video: 4 profil model Hubmodel (Seedance 2.5), pilihan mode per model, referensi berperan, validasi, draf lengkap, dan Uji Mode Lokal tanpa jaringan provider.
 - Gambar/gerak/suara: draf tersimpan dan media lokal; generate gambar/TTS berbayar OFF.
 - Persetujuan: review aset mengikuti versi cerita. Identitas peninjau adalah catatan operator lokal.
 - Film: susun/trim gambar dan video, pilih audio, render MP4 dengan FFmpeg. Hasil adalah edit media lokal.
-- Paket Tim: cerita, media, draf, susunan, dan review dapat dibuka di Dramasaku maupun Aragi. Kunci API dan alamat provider tidak ikut.
-- Input key Video / AIIDE → pemeriksaan katalog otomatis → engine siap jika model didukung. Generate tetap memerlukan klik dan persetujuan biaya. Gunakan `STUDIO_OFFLINE=1` untuk mengunci generate. Baca [panduan CP021](docs/CP021_INSTALL.md).
-- Video Extend tetap tidak tersedia karena kontrak AIIDE belum ditemukan. Profil request sesuai dokumentasi; hasil dan akses akun live belum diverifikasi.
+- Paket Tim: cerita, media, draf, susunan, dan review dapat dibuka di perangkat Dramasaku lain. Kunci API dan alamat provider tidak ikut.
+- Input key Video / Hubmodel → pemeriksaan katalog otomatis → engine siap jika model didukung. Generate tetap memerlukan klik dan persetujuan biaya. Gunakan `STUDIO_OFFLINE=1` untuk mengunci generate. Baca [panduan CP021](docs/CP021_INSTALL.md).
+- Video Extend tetap tidak tersedia. Profil request sesuai dokumentasi Hubmodel; hasil dan akses akun live belum diverifikasi.
 
 Catatan checkpoint di bawah adalah riwayat versi lama dan tidak menggantikan panduan CP021.
 

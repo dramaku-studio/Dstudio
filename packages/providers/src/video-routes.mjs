@@ -4,11 +4,7 @@ import {
   retryDelay,
 } from "./video-feedback.mjs";
 import { createHash } from "node:crypto";
-import {
-  compileAiideRequest,
-  validateProviderReference,
-} from "./aiide-video-plan.mjs";
-import { responseJson } from "./aiide-video-adapter.mjs";
+import { validateProviderReference, responseJson } from "./video-plan.mjs";
 
 const base = {
   family: "external",
@@ -30,16 +26,6 @@ const hubStableId = "Seedance2.5 · 720P稳定（301按秒）";
 // 30 Nov 2026). Tarif flat dicatat di hubmodelDocsPrice (server.mjs) —
 // profil di sini tidak menyimpan harga.
 const hubLanchiBId = "seedance-2.5 · 720P · 澜驰B(¥7.5)";
-// 888API (888api.xin): ID model persis dari kartu harga resmi —
-// seedance2.5-720p-lite ¥3,5/video FLAT (4–30 dtk), seedance2.5-720-max
-// ¥5/video FLAT, seedance2.5-flash-720p ¥0,20/dtk. Terakhir terverifikasi
-// langsung 26 Nov 2026; dikonfirmasi tidak berubah di cek mingguan
-// 30 Nov 2026. Re-verifikasi live ronde ini GAGAL (situs timeout,
-// 30 Nov 2026) — fakta di bawah memakai verifikasi terakhir itu.
-// Dukungan 9:16 di kartu lite/max BELUM terkonfirmasi — dibuktikan tes live.
-const eightLiteId = "seedance2.5-720p-lite";
-const eightMaxId = "seedance2.5-720-max";
-const eightFlashId = "seedance2.5-flash-720p";
 export const profiles = [
   // Batas prompt Hubmodel = 20000 karakter, sama dengan batas compileVideo
   // di bawah (INVALID_PROMPT); batas upstream Doubao/Seedance 2.5 terverifikasi
@@ -91,64 +77,17 @@ export const profiles = [
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: ["audio/mpeg"],
   },
-  // 888API lite: 720p tetap, rasio 9:16/16:9/1:1 (9:16 belum terkonfirmasi
-  // di kartu — dibuktikan tes live), durasi 4–30 dtk, refs 30/10/10,
-  // prompt maks 10.000 karakter. Flat ¥3,5/request — JANGAN hitung per detik.
-  {
-    ...base,
-    id: eightLiteId,
-    label: "Seedance 2.5 Lite 720p",
-    provider: "888api",
-    promptMaxChars: 10000,
-    minDuration: 4,
-    resolutions: ["720p"],
-    ratioOptions: ["9:16", "16:9", "1:1"],
-    referenceAudioFormats: ["audio/mpeg"],
-  },
-  // 888API max: sama seperti lite, flat ¥5/request. Batas prompt 20000
-  // karakter — dikonfirmasi admin 888API via DM 1 Des 2026 11:24 WIB
-  // (kelebihan batas -> error, bukan dipotong diam-diam). Lite/flash
-  // tetap 10000 (kartu harga resmi / belum diketahui — konservatif).
-  {
-    ...base,
-    id: eightMaxId,
-    label: "Seedance 2.5 Max 720p",
-    provider: "888api",
-    promptMaxChars: 20000,
-    minDuration: 4,
-    resolutions: ["720p"],
-    ratioOptions: ["9:16", "16:9", "1:1"],
-    referenceAudioFormats: ["audio/mpeg"],
-  },
-  // 888API flash: per-detik ¥0,20; refs terbatas (10 gambar, 5 audio,
-  // TANPA video) — maxVideos: 0 menolak video ref dengan REF_LIMIT.
-  {
-    ...base,
-    id: eightFlashId,
-    label: "Seedance 2.5 Flash 720p",
-    provider: "888api",
-    promptMaxChars: 10000,
-    minDuration: 4,
-    maxImages: 10,
-    maxVideos: 0,
-    maxAudios: 5,
-    resolutions: ["720p"],
-    ratioOptions: ["9:16", "16:9", "1:1"],
-    referenceAudioFormats: ["audio/mpeg"],
-  },
 ];
 export function routedModelId(provider) {
-  if (provider === "aiide") return "dreamina-seedance-2-5-hc";
   return profiles.find(model => model.provider === provider)?.id;
 }
 export const origins = {
-  "888api": "https://888api.xin",
   hubmodel: "https://huatianli.cc",
 };
 export const routeNames = {
   // Dramasaku SATU provider: hanya Hubmodel (keputusan Mas Ardi
-  // 1 Des 2026 16:00 WIB). Tabel profil/origin provider lain di file ini
-  // tetap ada sebagai fondasi nonaktif — tidak ada rute yang memakainya.
+  // 1 Des 2026 16:00 WIB; ditegaskan lagi 18:06 WIB — provider lain
+  // dihapus, bukan sekadar nonaktif).
   hubmodel: "Seedance 2.5 Route 3",
 };
 export function videoError(code, status = 422) {
@@ -171,8 +110,8 @@ export function compileVideo(input, resolveAsset, options = {}) {
     if (Number(m[2]) < 1 || Number(m[2]) > counts[m[1].toLowerCase()])
       throw videoError("VIDEO_TAG_UNBOUND");
   }
-  if (!model) return compileAiideRequest(input, resolveAsset, options);
-  // Batas prompt per-profil (888API: 10.000 karakter); default 20000
+  if (!model) throw videoError("VIDEO_MODEL_NOT_DOCUMENTED");
+  // Batas prompt per-profil; default 20000 karakter (Hubmodel).
   // (Hubmodel/upstream). Profil tanpa promptMaxChars -> 20000.
   if (
     typeof input.prompt !== "string" ||
@@ -224,7 +163,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
     media[key].push(url);
   }
   if (options.forDispatch && missingReferences.length)
-    throw videoError("AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
+    throw videoError("VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
   // Token referensi dinormalisasi ke @Image1/@Audio1 (kapital, tanpa spasi),
   // bentuk kanonis Seedance 2.5 (Runware) — BUKAN "@Image 1" atau "@image1".
   const prompt = input.prompt.replace(
@@ -270,10 +209,8 @@ export function compileVideo(input, resolveAsset, options = {}) {
       audios: "audio_refs",
     };
     for (const [kind, values] of Object.entries(media)) {
-      // 888API memakai bentuk *_refs (legacy Hubmodel) — BENTUK INI BELUM
-      // terverifikasi dari docs 888API (ronde ini situs tidak terbaca);
-      // dibuktikan tes live; alternatifnya content array seperti Hubmodel.
-      if (values.length) payload[["hubmodel", "888api"].includes(model.provider) ? hubFields[kind] : kind] = values;
+      // Bentuk legacy: *_refs (dipakai bila payloadShape "legacy").
+      if (values.length) payload[model.provider === "hubmodel" ? hubFields[kind] : kind] = values;
     }
   }
   const requestHash = createHash("sha256")
@@ -317,9 +254,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
   const origin = origins[provider];
   if (!profiles.some((model) => model.provider === provider))
     throw videoError("VIDEO_CONTRACT_PENDING");
-  // 888API: POST /v1/videos (legacy /v1/videos/generations dipertahankan
-  // di docs — 30 Nov 2026). Path ini dibuktikan tes live.
-  const path = provider === "888api" ? "/v1/videos" : "/v1/video/generations";
+  const path = "/v1/video/generations";
   const endpoint = origin + path;
   const headers = {
     authorization: "Bearer " + secret,
@@ -347,7 +282,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
         data = await responseJson(res);
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
       if (!res.ok || !id) {
-        const e = videoError("AIIDE_SUBMISSION_UNKNOWN", res.ok ? 502 : res.status);
+        const e = videoError("VIDEO_SUBMISSION_UNKNOWN", res.ok ? 502 : res.status);
         e.feedback = feedbackCode(data, res.status);
         throw e;
       }
@@ -394,7 +329,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
             : "queued",
           progress,
         };
-      throw videoError("AIIDE_STATUS_UNRECOGNIZED", 502);
+      throw videoError("VIDEO_STATUS_UNRECOGNIZED", 502);
     },
     content: (id) =>
       call(taskPath(id) + "/content", {

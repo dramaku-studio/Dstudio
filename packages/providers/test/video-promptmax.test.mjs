@@ -1,15 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { profiles, routedModelId, routeNames, compileVideo } from '../src/video-routes.mjs';
-import { compileAiideRequest } from '../src/aiide-video-plan.mjs';
 
-// Batas prompt Hubmodel 15000 -> 20000 (29 Nov 2026, spec payload-fix):
+// Batas prompt Hubmodel 20000 karakter (29 Nov 2026, spec payload-fix):
 // batas upstream Doubao/Seedance 2.5 terverifikasi 20000 karakter
 // (satuan karakter, bukan token); khusus Hubmodel belum terverifikasi —
-// dibuktikan tes live. Batas AIIDE tetap 4000 (tidak diubah).
-// Label S: "Seedance 2.5 Full Reference 720p" -> "Seedance 2.5 Full
-// Reference S 720p" agar operator bisa membedakan S dari Route 3
-// (keduanya Full Reference).
+// dibuktikan tes live.
+// Label S: "Seedance 2.5 Full Reference S 720p" agar operator bisa
+// membedakan S dari Route 3 (keduanya Full Reference).
 
 const ROUTE3 = 'Seedance2.5 · 720P（全参考）';
 const STABLE = 'Seedance2.5 · 720P稳定（301按秒）';
@@ -62,20 +60,3 @@ test('compileVideo: prompt 20000 karakter diterima, 20001 ditolak INVALID_PROMPT
   );
 });
 
-test('AIIDE: batas prompt tetap 4000 karakter (tidak berubah)', () => {
-  const aiideInput = (n) => ({
-    model: 'dreamina-seedance-2-5-hc',
-    mode: 'text_to_video',
-    prompt: 'x'.repeat(n),
-    promptLanguage: 'id',
-    ratio: '9:16',
-    resolution: '480p',
-    duration: 5,
-    assets: [],
-  });
-  assert.equal(compileAiideRequest(aiideInput(4000), noop).status, 'prepared_local');
-  assert.throws(
-    () => compileAiideRequest(aiideInput(4001), noop),
-    (e) => e.code === 'INVALID_PROMPT',
-  );
-});

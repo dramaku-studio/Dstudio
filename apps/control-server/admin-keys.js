@@ -39,7 +39,7 @@ async function keyPoolsLoad(){
    if(result&&result.deleted===false){const reason=result.reason==='KEY_IN_USE_BY_JOB'?videoText('Tidak bisa dihapus: masih dipakai job '+(result.jobId||'')+'. Selesaikan atau rekonsiliasi job itu dulu.','Cannot delete: still used by job '+(result.jobId||'')+'. Finish or reconcile that job first.'):result.reason==='KEY_NOT_FOUND'?videoText('Kunci sudah tidak ada.','Key no longer exists.'):videoText('Tidak bisa dihapus: gagal menyimpan. Coba lagi.','Cannot delete: save failed. Try again.');
     card.querySelector('.key-delete-note')?.remove();const note=document.createElement('small');note.className='key-delete-note';note.textContent=reason;card.append(note);$('pool-message').textContent=reason;return;}
    $('pool-message').textContent=videoText('Kunci terhapus.','Key deleted.');await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
-  if(['aiide','google','openai','888api','hubmodel'].includes(key.provider)){
+  if(['hubmodel','google','openai'].includes(key.provider)){
 
    const check=document.createElement('button');check.className='ghost';check.type='button';check.textContent='Periksa Koneksi';check.disabled=!key.enabled;
    check.addEventListener('click',async()=>{
@@ -55,7 +55,7 @@ async function keyPoolsLoad(){
   actions.append(pill,toggle,remove);card.append(info,actions);target.append(card);
  }
  const slots=(await api('/api/keys')).slots;
- voiceSlots={openai:!!slots.voice?.configured,aiide:!!slots.voice_aiide?.configured};
+ voiceSlots={openai:!!slots.voice?.configured};
  for(const [provider,configured] of Object.entries(voiceSlots)){
   if(!configured)continue;
   const row=document.createElement('article');row.className='key-item';
@@ -70,7 +70,7 @@ async function keyPoolsLoad(){
 let voiceSlots={};
 function keyFormState(){
  const group=$('pool-group').value,voice=group==='voice',providers=$('pool-provider');
- for(const option of providers.options){option.disabled=voice&&!['openai','aiide'].includes(option.value);option.hidden=option.disabled;}
+ for(const option of providers.options){option.disabled=voice&&!['openai'].includes(option.value);option.hidden=option.disabled;}
  if(providers.selectedOptions[0]?.disabled)providers.value=[...providers.options].find(o=>!o.disabled)?.value??providers.value;
  $('pool-advanced').hidden=voice||group==='auto';
  $('pool-provider-field').hidden=group==='auto';
@@ -87,10 +87,10 @@ $('keypool-form').addEventListener('submit',async event=>{
  button.disabled=true;
  try{
   if(group==='auto')await api('/api/key-pools',{method:'POST',body:{secret}});
-  else if(group==='voice')await api('/api/keys',{method:'POST',body:{slot:provider==='aiide'?'voice_aiide':'voice',secret}});
+  else if(group==='voice')await api('/api/keys',{method:'POST',body:{slot:'voice',secret}});
   else{
    const label=$('pool-label').value.trim()||$('pool-group').selectedOptions[0].textContent;
-   const dailyLimit=group==='video'&&provider==='aiide'&&!$('pool-advanced').open?null:Number($('pool-limit').value);
+   const dailyLimit=group==='video'&&provider==='hubmodel'&&!$('pool-advanced').open?null:Number($('pool-limit').value);
    const result=await api('/api/key-pools',{method:'POST',body:{group,provider,label,secret,dailyLimit,priority:Number($('pool-priority').value),enabled:true}});
    $('pool-message').textContent='Kunci tersimpan.'+(result.connection?' · '+result.connection.state:'');
   }
@@ -122,15 +122,6 @@ $('sd-import-button').addEventListener('click',async()=>{
  }catch(e){sdText('sd-import-status',`Gagal mengambil video: ${sdLiveError(e.message)}`);}
  finally{button.disabled=false;}
 });
-function renderRecovery(data){
- const recovery=$('sd-aiide-recovery');recovery.hidden=!adminView();
- const account=$('sd-import-account'),selected=account.value;account.replaceChildren();
- const options=data.availableAccounts||[];
- for(const item of options){const op=document.createElement('option');op.value=item.id;op.textContent=item.label;account.append(op);}
- if(options.some(o=>o.id===selected))account.value=selected;
- $('sd-import-button').disabled=!data.readOnlyEnabled||!options.length;
- sdText('sd-import-status',!options.length?'Tidak ada akun video aktif. Cek Pengaturan Kunci API.':!data.readOnlyEnabled?'Pengambilan video lama belum diaktifkan oleh pengelola Studio.':'Masukkan Task ID jika videonya sudah pernah dibuat.');
-}
 let controlSnapshot;
 // Router B Fase 2: kartu per provider (di dalam #video-central, bukan halaman
 // baru — keputusan B3). Hasil Periksa Koneksi terakhir per provider disimpan

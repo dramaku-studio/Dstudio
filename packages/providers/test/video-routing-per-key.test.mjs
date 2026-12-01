@@ -19,12 +19,13 @@ import {
 test('routeNames: hanya 1 rute hubmodel (tabel profil/origin lain nonaktif)', () => {
   assert.deepEqual(Object.keys(routeNames), ['hubmodel']);
   assert.equal(routeNames.hubmodel, 'Seedance 2.5 Route 3');
-  // Tabel fondasi belum dihapus — tapi tidak ada rute yang memakainya.
+  // - Hanya 1 rute: hubmodel. Tabel profil/origin provider lain SUDAH
+//   dihapus (reset 1 Des 2026) — bukan fondasi nonaktif lagi.
   assert.deepEqual(
     [...new Set(profiles.map((m) => m.provider))].sort(),
-    ['888api', 'hubmodel'],
+    ['hubmodel'],
   );
-  assert.deepEqual(Object.keys(origins).sort(), ['888api', 'hubmodel']);
+  assert.deepEqual(Object.keys(origins).sort(), ['hubmodel']);
 });
 
 test('routedModelId: model default rute hubmodel', () => {
@@ -35,7 +36,7 @@ test('model dari provider yang dihapus ditolak (bukan fallback diam-diam)', () =
   for (const id of ['wt-seedance-2.5-720', 'seedance-2.5-g5-v2']) {
     assert.throws(
       () => compileVideo({ model: id }, () => undefined),
-      (e) => e.code === 'AIIDE_MODEL_NOT_DOCUMENTED',
+      (e) => e.code === 'VIDEO_MODEL_NOT_DOCUMENTED',
     );
   }
 });

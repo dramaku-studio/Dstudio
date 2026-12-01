@@ -1,5 +1,5 @@
 /** Local TTS pilot. Paid POST strictly opt-in; no automatic retries or provider bypass.
- * In particular, an AIIDE chat-compatible key does NOT prove its TTS endpoint is enabled.
+ * In particular, a chat-compatible key does NOT prove its TTS endpoint is enabled.
  */
 import {mkdir,readFile,writeFile,rename,open,stat,lstat} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
@@ -8,7 +8,6 @@ import {createHash,randomBytes} from 'node:crypto';
 
 const PROVIDERS={
  openai:{endpoint:'https://api.openai.com/v1/audio/speech',slot:'voice',model:'gpt-4o-mini-tts'},
- aiide:{endpoint:'https://aiide.com/v1/audio/speech',slot:'voice_aiide',model:'gpt-4o-mini-tts'}
 };
 const VOICES=['alloy','ash','ballad','coral','echo','fable','onyx','nova','sage','shimmer','verse'];
 const ID=/^[a-f0-9]{24}$/;
@@ -42,7 +41,7 @@ async function readMp3Response(response,maxBytes=12*1024*1024){
  return audio;
 }
 
-export function createLocalTtsEngine({root,loadApiKey,fetchImpl=fetch,enabled=false,capabilityVerified=false,aiideCapabilityVerified=false,maxDaily=1,clock=utcDay}={}){
+export function createLocalTtsEngine({root,loadApiKey,fetchImpl=fetch,enabled=false,capabilityVerified=false,maxDaily=1,clock=utcDay}={}){
  if(typeof root!=='string'||!root.trim()||typeof loadApiKey!=='function'||typeof fetchImpl!=='function')throw fail('TTS_CONFIG_INVALID');
  if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw fail('TTS_DAILY_CAP_INVALID');
  const folder=resolve(root),index=join(folder,'tts-index.json');let entries=[],loaded=false,chain=Promise.resolve();
@@ -51,7 +50,7 @@ export function createLocalTtsEngine({root,loadApiKey,fetchImpl=fetch,enabled=fa
  const save=async()=>{const temp=join(folder,`.tts-${randomBytes(6).toString('hex')}.tmp`);await writeFile(temp,JSON.stringify({version:1,entries}),{flag:'wx',mode:0o600});await rename(temp,index);};
  const ready=()=>{if(!loaded)throw fail('TTS_NOT_INITIALIZED',503);};
  const get=id=>{if(!ID.test(String(id)))throw fail('TTS_JOB_NOT_FOUND',404);const j=entries.find(x=>x.id===id);if(!j)throw fail('TTS_JOB_NOT_FOUND',404);return j;};
- const activeProvider=provider=>provider==='openai'?capabilityVerified===true:aiideCapabilityVerified===true;
+ const activeProvider=provider=>provider==='openai'&&capabilityVerified===true;
  const liveAvailable=provider=>enabled===true&&activeProvider(provider);
  async function keyConfigured(provider){return !!(await loadApiKey(PROVIDERS[provider].slot));}
  return Object.freeze({

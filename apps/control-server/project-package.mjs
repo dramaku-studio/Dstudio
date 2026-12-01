@@ -3,7 +3,7 @@ import {mkdir,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 import {validateCreativeProject,portableHash} from './workspace.mjs';
-import {compileAiideRequest} from '../../packages/providers/src/aiide-video-plan.mjs';
+import {compileVideo} from '../../packages/providers/src/video-routes.mjs';
 import {compileSpeechInput} from './tts-engine.mjs';
 import {createSeedanceLocalStore} from '../../packages/media/src/seedance-local-store.mjs';
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
@@ -27,7 +27,7 @@ function validate(bundle){
  for(const c of ps.timeline.clips)if(!exact(c,['assetId','start','duration'])||!registry.has(c.assetId)||!Number.isFinite(c.start)||c.start<0||!Number.isFinite(c.duration)||c.duration<1||c.duration>60)throw bad('PACKAGE_TIMELINE_INVALID');
  if(ps.timeline.clips.reduce((n,c)=>n+c.duration,0)>300||(ps.timeline.audioAssetId&&!registry.has(ps.timeline.audioAssetId)))throw bad('PACKAGE_TIMELINE_INVALID');
  for(const e of ps.events)if(!exact(e,['at','label'])||typeof e.label!=='string'||e.label.length>500||typeof e.at!=='string'||!Number.isFinite(Date.parse(e.at)))throw bad('PACKAGE_EVENTS_INVALID');
- for(const draft of p.videoDrafts){const plan=compileAiideRequest(draft,id=>registry.get(id));if(!exact(draft,Object.keys(plan.input)))throw bad('PACKAGE_VIDEO_INVALID');}
+ for(const draft of p.videoDrafts){const plan=compileVideo(draft,id=>registry.get(id));if(!exact(draft,Object.keys(plan.input)))throw bad('PACKAGE_VIDEO_INVALID');}
  for(const draft of p.voiceDrafts){const plan=compileSpeechInput(draft);if(!exact(draft,['provider','voice','language','speed','text']))throw bad('PACKAGE_VOICE_INVALID');}
  return {payload:p,workspace:w,bytes:total};
 }
@@ -37,7 +37,7 @@ export function createProjectPackages({root,workspace,assets,production,tts}){
    const current=await workspace.read();if(!current)throw bad('PROJECT_NOT_SAVED',409);
    const creative=await workspace.exportPortable(),p=await production.exportState();
    let skipped=0;
-   const drafts=[];for(const d of assets.listJobs().filter(x=>x.provider==='aiide'&&x.projectId===current.projectId)){
+   const drafts=[];for(const d of assets.listJobs().filter(x=>x.provider==='hubmodel'&&x.projectId===current.projectId)){
     const request=(await assets.getJob(d.id)).request;
     if(request.assets.every(ref=>assets.resolveAsset(ref.assetId)))drafts.push(request);else skipped++;
    }
@@ -59,7 +59,7 @@ export function createProjectPackages({root,workspace,assets,production,tts}){
    try{
     const stage=createSeedanceLocalStore({root:temporary});await stage.init();const staged=new Map();
     for(const a of p.assets){const added=await stage.addAsset(Buffer.from(a.data,'base64'),a.name,{fromPackage:true});if(added.kind!==a.kind)throw bad('PACKAGE_ASSET_TYPE_MISMATCH');const inspected=await stage.inspectAsset(added.id);staged.set(a.id,{...inspected,id:a.id});}
-    for(const d of p.videoDrafts)compileAiideRequest(d,id=>staged.get(id));
+    for(const d of p.videoDrafts)compileVideo(d,id=>staged.get(id));
     for(const c of p.production.timeline.clips){const a=staged.get(c.assetId);if(a.kind==='audio'||(a.kind==='image'&&c.start!==0)||(a.kind==='video'&&c.start+c.duration>a.durationSeconds+0.1))throw bad('PACKAGE_TIMELINE_INVALID');}
     if(p.production.timeline.audioAssetId&&staged.get(p.production.timeline.audioAssetId).kind!=='audio')throw bad('PACKAGE_TIMELINE_INVALID');
    }finally{await rm(temporary,{recursive:true,force:true});}
@@ -75,7 +75,7 @@ export function createProjectPackages({root,workspace,assets,production,tts}){
    // Validate clip ranges before writing the production record.
    for(const c of imported.timeline.clips){const a=assets.resolveAsset(c.assetId);if(a.kind==='audio'||(a.kind==='image'&&c.start!==0)||(a.kind==='video'&&c.start+c.duration>a.durationSeconds+0.1))throw bad('PACKAGE_TIMELINE_INVALID');}
    if(imported.timeline.audioAssetId&&assets.resolveAsset(imported.timeline.audioAssetId).kind!=='audio')throw bad('PACKAGE_TIMELINE_INVALID');
-   for(const d of p.videoDrafts){const input={...d,assets:d.assets.map(a=>({...a,assetId:convert(a.assetId)}))};const plan=compileAiideRequest(input,id=>assets.resolveAsset(id));if(!assets.listJobs().some(j=>j.provider==='aiide'&&j.projectId===p.projectId&&j.requestHash===plan.requestHash))await assets.createJob(input,{provider:'aiide',projectId:p.projectId});}
+   for(const d of p.videoDrafts){const input={...d,assets:d.assets.map(a=>({...a,assetId:convert(a.assetId)}))};const plan=compileVideo(input,id=>assets.resolveAsset(id));if(!assets.listJobs().some(j=>j.provider==='hubmodel'&&j.projectId===p.projectId&&j.requestHash===plan.requestHash))await assets.createJob(input,{provider:'hubmodel',projectId:p.projectId});}
    const priorVoice=new Set((await tts.exportDrafts(p.projectId)).map(hash));for(const d of p.voiceDrafts)if(!priorVoice.has(hash(d)))await tts.draft(d,{projectId:p.projectId});
    await production.importState(p.projectId,imported);
    const result=await workspace.importPortable(p.creative,{replace,expectedCurrentInputHash,projectId:p.projectId});

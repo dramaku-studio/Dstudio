@@ -11,7 +11,7 @@ test('public tunnel login requires changed password, matching HTTPS origin, secu
  const root=await mkdtemp(join(tmpdir(),'dstudio-tunnel-')),port=43000+Math.floor(Math.random()*4000),publicOrigin='https://dstudio.example.test',local=`http://127.0.0.1:${port}`;
  let calls=0;const noProvider=async()=>{calls++;throw Error('unexpected provider call');};
  const app=createLocalConsole({port,teamLogin:true,managedVideo:true,publicOrigin,adminToken:'test-admin-token-at-least-twenty',vaultKey:randomBytes(32),vaultFile:join(root,'vault'),channelFetch:noProvider,keyTestFetchImpl:noProvider});
- await app.listen();t.after(async()=>{await new Promise(r=>app.server.close(r));await app.aiideVideo.close();await rm(root,{recursive:true,force:true});});
+ await app.listen();t.after(async()=>{await new Promise(r=>app.server.close(r));await app.videoEngine.close();await rm(root,{recursive:true,force:true});});
  async function req(path,{body,origin=publicOrigin,host=new URL(publicOrigin).host,cookie,csrf}={}){
   return new Promise((resolve,reject)=>{
    const req=request(local+path,{method:body?'POST':'GET',headers:{host,origin,...(body?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{}),...(csrf?{'x-dramasaku-csrf':csrf}:{})}},res=>{let raw='';res.on('data',c=>raw+=c);res.on('end',()=>resolve({status:res.statusCode,data:JSON.parse(raw),cookie:res.headers['set-cookie']?.[0]}));});

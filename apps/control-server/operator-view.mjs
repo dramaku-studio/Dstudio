@@ -1,20 +1,19 @@
 import {createHmac} from 'node:crypto';
-import {AIIDE_MODELS} from '../../packages/providers/src/aiide-video-plan.mjs';
-import {AIIDE_IMAGE_MODELS} from '../../packages/providers/src/aiide-image-plan.mjs';
+import {IMAGE_MODELS} from '../../packages/providers/src/image-plan.mjs';
 import {profiles} from '../../packages/providers/src/video-routes.mjs';
 
-const videoModels=[...AIIDE_MODELS,...profiles];
+const videoModels=[...profiles];
 const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
 const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','referenceAudioFormats'];
 const privateFields=new Set(['provider','sources','sourceUrls','documentationUrls','endpoint','payload','contract','keyId','keyLabel','resultHost','providerTaskId','httpStatus','feedback','availableAccounts','sourceUrl','origin','modelCompatibility','costEstimate','simulatedRequests','catalogModels','activationState','apiKey','policy','requestUrl','resultUrl']);
 const videoIds=new Set(videoModels.map(m=>m.id));
-const imageIds=new Set(AIIDE_IMAGE_MODELS.map(m=>m.id));
+const imageIds=new Set(IMAGE_MODELS.map(m=>m.id));
 const prefix='format-';
 const publicError=code=>{
  if(typeof code!=='string')return null;
- if(/REFERENCE|ASSET/.test(code)&&/AIIDE|PROVIDER|HOST/.test(code))return 'STUDIO_REFERENCE_INVALID';
- if(/CHANGED/.test(code)&&/AIIDE|KEY/.test(code))return 'STUDIO_SETTINGS_CHANGED';
- if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|AIIDE|SEEDANCE|OPENAI|HUBMODEL|VOLCENGINE|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
+ if(/REFERENCE|ASSET/.test(code)&&/PROVIDER|HOST/.test(code))return 'STUDIO_REFERENCE_INVALID';
+ if(/CHANGED/.test(code)&&/KEY/.test(code))return 'STUDIO_SETTINGS_CHANGED';
+ if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|SEEDANCE|OPENAI|HUBMODEL|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
  return code;
 };
 export function operatorView(secret){
@@ -24,7 +23,7 @@ export function operatorView(secret){
   const id=(kind==='model'?prefix:'selection-')+createHmac('sha256',secret).update(kind+'|'+value).digest('hex').slice(0,20);
   aliases.set(id,value);return id;
  }
- for(const m of [...videoModels,...AIIDE_IMAGE_MODELS])token(m.id);
+ for(const m of [...videoModels,...IMAGE_MODELS])token(m.id);
  function label(id){
   if(imageIds.has(id))return 'Gambar studio';
   if(id==='dramasaku-seedance-2.5')return 'Otomatis';
@@ -44,9 +43,9 @@ export function operatorView(secret){
    if(typeof obj!=='string')return obj;
    if(['model','modelId','availableModels','llmModels'].includes(field))return token(obj);
    if(field==='error'||field==='errorCode'||field==='assetError'||field==='previewError')return publicError(obj);
-   if(field==='note'&&['Mapping AIIDE','Review QC AIIDE'].includes(obj))return obj.replace('AIIDE','studio');
-   if(field==='qcSource'&&obj==='aiide')return 'studio';
-   if(field==='name'&&/^aiide-[a-f0-9]{24}\.mp4$/.test(obj))return obj.replace('aiide-','dramasaku-');
+   if(field==='note'&&['Mapping Hubmodel','Review QC Hubmodel'].includes(obj))return obj.replace('Hubmodel','studio');
+   if(field==='qcSource'&&obj==='hubmodel')return 'studio';
+   if(field==='name'&&/^dramasaku-[a-f0-9]{24}\.mp4$/.test(obj))return obj;
    return obj;
   }
   if((obj.id&&Array.isArray(obj.modes)&&obj.maxDuration!==undefined)||imageIds.has(obj.id))return model(obj);
@@ -57,7 +56,7 @@ export function operatorView(secret){
    if(k==='models'&&Array.isArray(v)){out.models=v.map(m=>typeof m==='string'?token(m):model(m));continue;}
    if(k==='modes'&&Array.isArray(v)&&v.some(x=>x?.id==='extend')){out.modes=v.map(x=>x.id==='extend'?{...x,label:'Video Extend'}:x);continue;}
    if(k==='unsupportedReason'||k==='warnings'||k==='quotaType'||k==='verifiedAsOf')continue;
-   if(k==='checks'&&Array.isArray(v)){out.checks=v.map(x=>typeof x==='string'?x.replace(/AIIDE/gi,'video'):x);continue;}
+   if(k==='checks'&&Array.isArray(v)){out.checks=v.map(x=>typeof x==='string'?x.replace(/Hubmodel/gi,'video'):x);continue;}
    out[k]=serialize(v,k);
   }
   if(obj.providerTaskId)out.canCheck=true;
@@ -67,7 +66,7 @@ export function operatorView(secret){
  function input(value,field=''){
   if(Array.isArray(value))return value.map(v=>input(v,field));
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,input(v,k)]));
-  if(value==='studio'&&field==='qcSource')return 'aiide';
+  if(value==='studio'&&field==='qcSource')return 'hubmodel';
   if(typeof value==='string'&&['model','modelId','expectedKeyId'].includes(field)&&aliases.has(value))return aliases.get(value);
   return value;
  }
@@ -85,10 +84,6 @@ export function operatorView(secret){
 //   lewat job live (jangan klaim terbukti).
 // Lanchi B: flat ¥7,5/request (katalog live, 30 Nov 2026) — estimasi sama
 // untuk semua durasi (5 dtk = 30 dtk = ¥7,50 ≈ Rp20.565).
-// 888API (888api.xin, kartu harga resmi; terakhir terverifikasi 26 Nov 2026,
-// dikonfirmasi tidak berubah 30 Nov 2026; re-verifikasi ronde ini gagal):
-// lite flat ¥3,5/request (4–30 dtk) ≈ Rp9.597; max flat ¥5/request
-// ≈ Rp13.710; flash per-detik ¥0,20 (30 dtk = ¥6 ≈ Rp16.452).
 // The active route's booking cap is separate (clipLimit, video-control.mjs).
 export const IDR_PER_CNY=2742;
 const hubmodelPerSecond={

@@ -42,7 +42,7 @@ test('team password rotation, restart, session revocation and provider routing',
   const r=await request('key-pools',{secret},first);assert.equal(r.status,201);assert.equal((await r.json()).connection.state,'connected');
  }
  assert.deepEqual(calls,['api.openai.com','generativelanguage.googleapis.com']);
- assert.equal(keyOnboardingInput({secret:'opaque-demo-key',provider:'aiide'}).group,'video');
+ assert.equal(keyOnboardingInput({secret:'opaque-demo-key',provider:'hubmodel'}).group,'video');
  assert.equal((await change('654321',next,first)).status,200);
  for(const s of [first,second])assert.equal((await request('production',null,s)).status,401);
  assert(!(await readFile(join(root,'team-password.json'),'utf8')).includes(next));

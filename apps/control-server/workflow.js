@@ -98,15 +98,15 @@
         "Teks dokumen kosong, rusak atau melebihi 24.000 karakter.",
       DOCUMENT_INVALID:
         "Dokumen DOCX tidak dapat dibaca. Periksa file atau tempel teksnya.",
-      WORKFLOW_LLM_MODEL: "Pilih model teks yang tersedia pada akun AIIDE.",
-      WORKFLOW_LLM_OFFLINE: "Analisis AIIDE belum aktif pada backend ini.",
+      WORKFLOW_LLM_MODEL: "Pilih model teks yang tersedia pada akun Hubmodel.",
+      WORKFLOW_LLM_OFFLINE: "Analisis Hubmodel belum aktif pada backend ini.",
       WORKFLOW_LLM_INVALID:
         "Jawaban model belum memenuhi struktur. Draf sebelumnya tetap tersimpan.",
       WORKFLOW_LLM_UNAVAILABLE:
-        "Jawaban AIIDE tidak diterima. Periksa penggunaan akun sebelum mencoba lagi; draf tetap tersimpan.",
+        "Jawaban Hubmodel tidak diterima. Periksa penggunaan akun sebelum mencoba lagi; draf tetap tersimpan.",
       WORKFLOW_LLM_FAILED:
-        "Analisis AIIDE gagal. Periksa koneksi atau akun sebelum mencoba lagi.",
-      WORKFLOW_PROVIDER_BALANCE: "AIIDE menolak permintaan terkait saldo.",
+        "Analisis Hubmodel gagal. Periksa koneksi atau akun sebelum mencoba lagi.",
+      WORKFLOW_PROVIDER_BALANCE: "Hubmodel menolak permintaan terkait saldo.",
       WORKFLOW_FIELD_INVALID:
         "Ada isian kosong atau terlalu panjang. Periksa data draf.",
       WORKFLOW_QC_INVALID: "Setiap kriteria memerlukan skor 0–10 dan bukti.",
@@ -161,7 +161,7 @@
     try {
       const [r, c, m] = await Promise.all([
         api("/api/workflow"),
-        api("/api/aiide-video/catalog"),
+        api("/api/video/catalog"),
         api("/api/seedance/assets"),
       ]);
       record = r;
@@ -289,7 +289,7 @@
   }
   function llmPicker() {
     return (
-      '<label for="wf-llm">Model teks AIIDE</label><select id="wf-llm">' +
+      '<label for="wf-llm">Model teks Hubmodel</label><select id="wf-llm">' +
       opt(
         [
           { id: "", label: "Pilih model" },
@@ -297,7 +297,7 @@
         ],
         data.model,
       ) +
-      '</select><p class="helptext">Analisis dan QC AIIDE mengirim konteks proyek melalui API berbayar setelah konfirmasi.</p>'
+      '</select><p class="helptext">Analisis dan QC Hubmodel mengirim konteks proyek melalui API berbayar setelah konfirmasi.</p>'
     );
   }
   function render(resetMessage = true) {
@@ -534,9 +534,9 @@
           : '<p class="notice">Tambahkan kebutuhan aset atau susun kerangka dari naskah terlebih dahulu.</p>') +
         '<div class="work-row"><input id="wf-newasset" maxlength="120" placeholder="Nama karakter, lokasi atau properti"><select id="wf-newkind">' +
         opt(["character", "environment", "prop", "audio"], "character") +
-        '</select><button type="button" id="wf-addasset" class="ghost">Tambahkan kebutuhan</button></div><details><summary>Susun dari brief</summary><p class="helptext">Kerangka lokal memecah screenplay berdasarkan penanda adegan. AIIDE dapat menyusun usulan kebutuhan dan shot dari brief bebas.</p>' +
+        '</select><button type="button" id="wf-addasset" class="ghost">Tambahkan kebutuhan</button></div><details><summary>Susun dari brief</summary><p class="helptext">Kerangka lokal memecah screenplay berdasarkan penanda adegan. Hubmodel dapat menyusun usulan kebutuhan dan shot dari brief bebas.</p>' +
         llmPicker() +
-        '<div class="work-actions"><button type="button" id="wf-local" class="ghost">Buat kerangka lokal</button><button type="button" id="wf-analyse">Analisis brief · AIIDE</button></div></details>' +
+        '<div class="work-actions"><button type="button" id="wf-local" class="ghost">Buat kerangka lokal</button><button type="button" id="wf-analyse">Analisis brief · Hubmodel</button></div></details>' +
         footer();
       bind("#wf-llm", null, (v) => (data.model = v));
       root.querySelectorAll("[data-wf-choice]").forEach(
@@ -679,7 +679,7 @@
           .join("") +
         '</tbody></table></div><div class="work-actions"><button type="button" id="wf-addshot" class="ghost">Tambah shot</button><button type="button" id="wf-local" class="ghost">Susun kerangka lokal</button></div><details><summary>Hard Goals</summary><p class="helptext">Satu aturan wajib per baris. Mengubahnya memerlukan review QC baru.</p><textarea id="wf-goals" rows="5">' +
         h(data.hardGoals.map((g) => g.text).join("\n")) +
-        "</textarea></details><details><summary>Analisis ulang dengan AIIDE</summary>" +
+        "</textarea></details><details><summary>Analisis ulang dengan Hubmodel</summary>" +
         llmPicker() +
         '<button type="button" id="wf-analyse">Susun usulan mapping</button></details><div id="wf-shotedit"></div>' +
         footer();
@@ -805,17 +805,17 @@
       if (
         paid &&
         !confirm(
-          "Kirim naskah dan acuan proyek ke model teks AIIDE? Provider dapat mengenakan biaya.",
+          "Kirim naskah dan acuan proyek ke model teks Hubmodel? Provider dapat mengenakan biaya.",
         )
       )
         return;
-      status(paid ? "AIIDE menyusun usulan…" : "Menyusun kerangka lokal…");
+      status(paid ? "Hubmodel menyusun usulan…" : "Menyusun kerangka lokal…");
       apply(
         await api("/api/workflow/analyse", {
           method: "POST",
           body: {
             ...keyBody(),
-            mode: paid ? "aiide" : "local",
+            mode: paid ? "hubmodel" : "local",
             model: data.model,
             consent: paid ? "I_ACCEPT_PROVIDER_CHARGES" : null,
           },
@@ -823,7 +823,7 @@
       );
       status(
         paid
-          ? "Usulan AIIDE tersimpan. Tinjau aset, timing dan kontinuitas."
+          ? "Usulan Hubmodel tersimpan. Tinjau aset, timing dan kontinuitas."
           : "Kerangka lokal tersimpan. Lengkapi keputusan kreatif pada setiap shot.",
       );
     });
@@ -1102,9 +1102,9 @@
           );
         })
         .join("") +
-      '<button type="button" id="wf-savescores" class="ghost">Simpan pemeriksaan operator</button><details><summary>Usulan QC teks dari agen AIIDE</summary>' +
+      '<button type="button" id="wf-savescores" class="ghost">Simpan pemeriksaan operator</button><details><summary>Usulan QC teks dari agen Hubmodel</summary>' +
       llmPicker() +
-      '<button type="button" id="wf-agentqc">Minta review AIIDE</button></details><div class="notice">' +
+      '<button type="button" id="wf-agentqc">Minta review Hubmodel</button></details><div class="notice">' +
       h(readiness.issues.join(" ") || "Materi siap untuk keputusan reviewer.") +
       '</div><label for="wf-reviewer">Nama reviewer</label><input id="wf-reviewer" maxlength="120" value="' +
       h(data.reviewer) +
@@ -1116,8 +1116,8 @@
         : readiness.average.toFixed(2)) +
       " · " +
       h(
-        data.qcSource === "aiide"
-          ? "Usulan QC teks AIIDE"
+        data.qcSource === "hubmodel"
+          ? "Usulan QC teks Hubmodel"
           : data.qcSource === "operator"
             ? "Pemeriksaan operator"
             : "Belum dinilai",
@@ -1166,7 +1166,7 @@
       run(async () => {
         if (
           !confirm(
-            "Kirim naskah, breakdown dan rubrik ke AIIDE untuk usulan QC teks berbayar?",
+            "Kirim naskah, breakdown dan rubrik ke Hubmodel untuk usulan QC teks berbayar?",
           )
         )
           return;
@@ -1246,9 +1246,9 @@
             (d.errorCode ? " · " + h(d.errorCode) : "") +
             "</p>" +
             (j?.status === "ready"
-              ? '<video controls playsinline preload="metadata" src="/api/aiide-video/jobs/' +
+              ? '<video controls playsinline preload="metadata" src="/api/video/jobs/' +
                 j.id +
-                '/media"></video><a href="/api/aiide-video/jobs/' +
+                '/media"></video><a href="/api/video/jobs/' +
                 j.id +
                 '/media?download=1" download>Unduh MP4</a>'
               : j?.status === "download_pending"
@@ -1257,7 +1257,7 @@
                   '">Ambil ulang hasil</button>'
                 : "") +
             (d.status === "submission_unknown" && !d.jobId
-              ? '<p class="helptext">Pengiriman belum pasti. Cek task AIIDE sebelum membuat permintaan baru.</p>'
+              ? '<p class="helptext">Pengiriman belum pasti. Cek task Hubmodel sebelum membuat permintaan baru.</p>'
               : "") +
             "</article>"
           );
@@ -1271,7 +1271,7 @@
         (el.onclick = () =>
           run(async () => {
             await api(
-              "/api/aiide-video/jobs/" + el.dataset.wfRetry + "/check",
+              "/api/video/jobs/" + el.dataset.wfRetry + "/check",
               { method: "POST", body: {} },
             );
             await load(true);
@@ -1334,7 +1334,7 @@
               settings.resolution +
               ") ke " +
               settings.model +
-              "? AIIDE mengenakan biaya sesuai akun.",
+              "? Hubmodel mengenakan biaya sesuai akun.",
           )
         )
           return;

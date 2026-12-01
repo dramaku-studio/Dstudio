@@ -33,7 +33,7 @@ console.log(`Open: http://127.0.0.1:${port}`);
 console.log('Masuk dengan password tim. Password awal 654321 berlaku sampai diganti di Pengaturan.');
 console.log('Never share the token or API keys in chat, screenshots, or GitHub.');
 if(process.platform==='win32')console.warn('Windows: review NTFS permissions on .local-private (this console only binds to localhost).');
-console.log('Hubmodel: '+(options.aiideVideoEnabled?'LIVE OPT-IN — route, saldo, key dan consent tetap wajib':'OFFLINE — generate terkunci'));
+console.log('Hubmodel: '+(options.videoEnabled?'LIVE OPT-IN — route, saldo, key dan consent tetap wajib':'OFFLINE — generate terkunci'));
 console.log('Routing per-key: Hubmodel saja');
 if(options.publicOrigin)console.log('Public origin: '+options.publicOrigin+' (password tim harus sudah diganti melalui localhost)');
 console.log('Voice TTS: DISABLED — local release lock');

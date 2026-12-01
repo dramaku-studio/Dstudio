@@ -4,11 +4,11 @@
  * catalog (Periksa Koneksi); a provider with no known model for a service
  * is skipped for that service, never silently replaced by another provider. */
 import { createProviderConnectionTester } from "./provider-connection.mjs";
-import { AIIDE_IMAGE_MODELS } from "../../packages/providers/src/aiide-image-plan.mjs";
+import { IMAGE_MODELS } from "../../packages/providers/src/image-plan.mjs";
 // Model gambar yang diketahui per provider — HANYA dari katalog live yang
 // sudah diverifikasi. Provider tanpa entri di sini dianggap tidak punya
 // model gambar sampai Fase 0 mencatat katalognya (lihat spec Router A).
-const IMAGE_MODELS_BY_PROVIDER = Object.freeze({ aiide: AIIDE_IMAGE_MODELS });
+const IMAGE_MODELS_BY_PROVIDER = Object.freeze({ hubmodel: IMAGE_MODELS });
 const CREATIVE_GROUPS = ["creative", "video"];
 export function isLlmModel(model) {
   return (
@@ -22,10 +22,10 @@ export function createStudioCapabilities({
   fetchImpl = fetch,
   clock = Date.now,
   // Urutan provider aktif, mengikuti route video (prioritas tertinggi dulu).
-  // Default ["aiide"] mempertahankan perilaku lama untuk pemakaian non-managed.
+  // Default ["hubmodel"]: hanya Hubmodel yang aktif di Dramasaku.
   // allowVideoKey dihapus (Router A): kelompok Creative/Video tidak lagi
   // menggerbang routing — parameter lama diabaikan bila masih dikirim.
-  routeProviders = () => ["aiide"],
+  routeProviders = () => ["hubmodel"],
 } = {}) {
   const tester = createProviderConnectionTester({
       keyPools,
@@ -37,7 +37,7 @@ export function createStudioCapabilities({
   async function candidates() {
     let providers = routeProviders() || [];
     providers = [...new Set(providers.filter((p) => typeof p === "string"))];
-    if (!providers.length) providers = ["aiide"];
+    if (!providers.length) providers = ["hubmodel"];
     const collect = async (list) => {
       const out = [];
       for (const provider of list)
@@ -49,10 +49,9 @@ export function createStudioCapabilities({
     };
     const list = await collect(providers);
     if (list.length) return list;
-    // Tidak ada key untuk provider rute aktif (mis. konsol baru yang manual
-    // default-nya 888api, tanpa key) — kembali ke default lama (aiide)
+    // Tidak ada key untuk provider rute aktif — kembali ke Hubmodel
     // supaya layanan gambar/LLM tetap bisa memakai key yang sudah ada.
-    if (!providers.includes("aiide")) return collect(["aiide"]);
+    if (!providers.includes("hubmodel")) return collect(["hubmodel"]);
     return list;
   }
   // service: "image" | "llm" | undefined. Dengan service, hanya key yang

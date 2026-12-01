@@ -3,10 +3,9 @@ import {
   routeNames,
   videoError,
 } from "../../packages/providers/src/video-routes.mjs";
-import { AIIDE_MODELS } from "../../packages/providers/src/aiide-video-plan.mjs";
 export const terminal = new Set(["ready", "failed", "expired", "cancelled"]);
 export const ownerOf = (job) => job.ownerId ?? "local-admin";
-export const providerOf = (job) => job.provider ?? "aiide";
+export const providerOf = (job) => job.provider ?? "hubmodel";
 export const openJob = (job) =>
   job.source !== "imported" && !terminal.has(job.status);
 export const usesSlot = (job) =>
@@ -19,7 +18,6 @@ export const clipLimit = 50000;
 // (route.models, default ON). Model yang tidak ada di katalog live key
 // tetap tidak akan tampil — penyaringan live ada di channelModelIds.
 export function routeModelIds(provider) {
-  if (provider === "aiide") return AIIDE_MODELS.map((m) => m.id);
   return profiles.filter((m) => m.provider === provider).map((m) => m.id);
 }
 export function modelEnabled(route, modelId) {
@@ -32,10 +30,7 @@ export function enabledRouteModels(provider, route) {
 // Metadata model per rute untuk UI admin (form Pengaturan provider +
 // kartu provider): label + spesifikasi + status sakelar saat ini.
 export function routeModels(provider, route) {
-  const source =
-    provider === "aiide"
-      ? AIIDE_MODELS
-      : profiles.filter((m) => m.provider === provider);
+  const source = profiles.filter((m) => m.provider === provider);
   return source.map((m) => ({
     id: m.id,
     label: m.label,
@@ -178,7 +173,7 @@ export function routeSummary(control, jobs) {
     ...route,
     // Semua model OFF = rute tidak siap (spec §5.3).
     contractReady:
-      (id === "aiide" || profiles.some((m) => m.provider === id)) &&
+      profiles.some((m) => m.provider === id) &&
       enabledRouteModels(id, route).length > 0,
     modelList: routeModels(id, route),
     pending: jobs.filter((j) => providerOf(j) === id && j.status === "waiting")
@@ -212,5 +207,5 @@ export function queueInfo(j, jobs, route) {
   };
 }
 export function modelProvider(id) {
-  return profiles.find((m) => m.id === id)?.provider ?? "aiide";
+  return profiles.find((m) => m.id === id)?.provider ?? "hubmodel";
 }

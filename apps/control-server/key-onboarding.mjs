@@ -1,4 +1,4 @@
-const providers={'888api':['video','888API'],hubmodel:['video','Hubmodel'],aiide:['video','AIIDE Video'],volcengine:['video','Volcengine Video'],google:['creative','Google'],openai:['creative','OpenAI'],other:['creative','Lainnya']};
+const providers={hubmodel:['video','Hubmodel'],google:['creative','Google'],openai:['creative','OpenAI'],other:['creative','Lainnya']};
 function invalid(code){
  throw Object.assign(new Error(code),{code,status:422});
 }
@@ -20,5 +20,5 @@ export function keyOnboardingInput(input){
  }
  if(!Object.hasOwn(providers,provider))invalid('KEY_INPUT_INVALID');
  const [group,label]=providers[provider];
- return {group,provider,label,secret,dailyLimit:provider==='aiide'?null:100,priority:5,enabled:true};
+ return {group,provider,label,secret,dailyLimit:provider==='hubmodel'?null:100,priority:5,enabled:true};
 }

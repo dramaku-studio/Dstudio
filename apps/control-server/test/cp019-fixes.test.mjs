@@ -6,17 +6,18 @@ import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {createLocalConsole} from '../server.mjs';
 import {createLocalTtsEngine} from '../tts-engine.mjs';
-import {createAiideVideoEngine} from '../aiide-video.mjs';
+import {createVideoEngine} from '../video-engine.mjs';
 import vm from 'node:vm';
 import {compileWorkspace} from '../workspace.mjs';
-import {VIDEO_PROMPT_MAX_CHARS} from '../../../packages/providers/src/seedance.mjs';
+import {profiles} from '../../../packages/providers/src/video-routes.mjs';
+const VIDEO_PROMPT_MAX_CHARS=Math.min(...profiles.map(m=>m.promptMaxChars));
 
 const input={projectName:'Initial story',screenplay:'INT. STUDIO - DAY\nRANI\nAku pulang.\nRani membuka pintu.',visualStyle:'Natural cinematic light',characters:[{name:'RANI',appearance:'Dark hair',wardrobe:'Red jacket'}],shotsPerScene:2,durationSec:5};
 async function harness(){
  const root=await mkdtemp(join(tmpdir(),'ds019-fixes-'));
  const port=35000+Math.floor(Math.random()*20000),origin=`http://127.0.0.1:${port}`;
  let calls=0;const denyNetwork=async()=>{calls++;throw Error('External network forbidden in regression');};
- const app=createLocalConsole({port,adminToken:'disposable-fix-regression-operator-token',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault.enc'),liveFetchImpl:denyNetwork,aiideVideoFetchImpl:denyNetwork,ttsFetchImpl:denyNetwork});
+ const app=createLocalConsole({port,adminToken:'disposable-fix-regression-operator-token',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault.enc'),liveFetchImpl:denyNetwork,videoFetchImpl:denyNetwork,ttsFetchImpl:denyNetwork});
  await app.listen();let cookie='',csrf='';
  async function request(path,method='GET',body,includeCsrf=true){
   const response=await fetch(origin+path,{method,headers:{...(cookie?{cookie}:{}),...(method==='POST'?{origin,'content-type':'application/json',...(includeCsrf?{'x-dramasaku-csrf':csrf}:{})}: {})},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -47,7 +48,7 @@ test('F1: stale saves and simultaneous first saves return conflicts without over
 
 test('F5: narration and voice settings restore after engine restart; legacy drafts remain readable as metadata',async()=>{
  const h=await harness();try{
-  const speech={provider:'aiide',voice:'nova',language:'en',speed:1.25,text:'  Narasi lengkap: café, 東京, dan dialog asli.  '};
+  const speech={provider:'openai',voice:'nova',language:'en',speed:1.25,text:'  Narasi lengkap: café, 東京, dan dialog asli.  '};
   const draft=await h.request('/api/tts/draft','POST',speech);assert.equal(draft.status,201);assert.equal(draft.body.job.draftAvailable,true);
   const id=draft.body.job.id;
   const unauthorized=await fetch(`http://127.0.0.1:${h.app.server.address().port}/api/tts/jobs/${id}/draft`);assert.equal(unauthorized.status,401);
@@ -82,39 +83,39 @@ test('F3: legacy succeeded checkpoints recover without network or resubmission a
  const keyPool={getForInternalTask:async k=>{assert.equal(k,keyId);return 'disposable-provider-key';},preview:async()=>({selected:null}),list:async()=>({pools:[]})};
  const config={root,keyPool,readOnlyEnabled:true,fetchImpl:async(url,options)=>{requests++;assert.equal(options.method,'GET');assert.match(url,new RegExp(task));return Response.json({data:{status:'RUNNING'}});}};
  try{
-  const file=join(root,'aiide-video-jobs.json');
+  const file=join(root,'video-jobs.json');
   await writeFile(file,JSON.stringify({version:1,jobs:[{id,keyId,source:'imported',status:'succeeded',providerTaskId:task,createdAt:new Date().toISOString()}]}));
-  const engine=createAiideVideoEngine(config);await engine.init();assert.equal(requests,0);
+  const engine=createVideoEngine(config);await engine.init();assert.equal(requests,0);
   const saved=JSON.parse(await readFile(file,'utf8'));assert.equal(saved.jobs[0].status,'download_pending');assert.equal(saved.jobs[0].providerTaskId,task);assert.equal(saved.jobs[0].keyId,keyId);
-  const restart=createAiideVideoEngine(config);await restart.init();assert.equal(requests,0);
+  const restart=createVideoEngine(config);await restart.init();assert.equal(requests,0);
   assert.equal((await restart.check(id)).status,'running');assert.equal(requests,1);
   saved.jobs[0].status='invented-state';await writeFile(file,JSON.stringify(saved));
-  await assert.rejects(createAiideVideoEngine(config).init(),{code:'AIIDE_HISTORY_CORRUPT'});
+  await assert.rejects(createVideoEngine(config).init(),{code:'VIDEO_HISTORY_CORRUPT'});
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
 test('F3: successful imports persist a restartable download state even when output URL is missing',async()=>{
  const root=await mkdtemp(join(tmpdir(),'ds019-import-'));let requests=0;
  const keyId='c'.repeat(24);
- const keyPool={getForInternalTask:async()=> 'disposable-provider-key',preview:async()=>({selected:null}),list:async()=>({pools:[{id:'video',keys:[{id:keyId,provider:'aiide',enabled:true}]}]})};
+ const keyPool={getForInternalTask:async()=> 'disposable-provider-key',preview:async()=>({selected:null}),list:async()=>({pools:[{id:'video',keys:[{id:keyId,provider:'hubmodel',enabled:true}]}]})};
  const config={root,keyPool,readOnlyEnabled:true,fetchImpl:async(url,options)=>{requests++;assert.equal(options.method,'GET');return Response.json({data:{status:'SUCCESS'}});}};
  try{
-  const engine=createAiideVideoEngine(config);await engine.init();
-  const job=await engine.importTask({providerTaskId:'task_already_done',keyId});assert.equal(job.status,'download_pending');assert.equal(job.errorCode,'AIIDE_NO_VIDEO_URL');
-  const restarted=createAiideVideoEngine(config);await restarted.init();assert.equal((await restarted.list()).jobs[0].id,job.id);assert.equal(requests,1);
+  const engine=createVideoEngine(config);await engine.init();
+  const job=await engine.importTask({providerTaskId:'task_already_done',keyId});assert.equal(job.status,'download_pending');assert.equal(job.errorCode,'VIDEO_NO_VIDEO_URL');
+  const restarted=createVideoEngine(config);await restarted.init();assert.equal((await restarted.list()).jobs[0].id,job.id);assert.equal(requests,1);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
 test('F2: terminal/error jobs cannot block polling older active jobs; poller only checks existing tasks',async()=>{
  const source=await readFile(new URL('../app.js',import.meta.url),'utf8');
  const polling=source.slice(source.indexOf('let sdPollTimer='),source.indexOf('function sdLiveError'));
- for(const blocker of [{status:'failed'},{status:'cancelled'},{status:'submission_unknown'},{status:'download_pending',errorCode:'AIIDE_RESULT_HOST_NOT_APPROVED'}]){
+ for(const blocker of [{status:'failed'},{status:'cancelled'},{status:'submission_unknown'},{status:'download_pending',errorCode:'VIDEO_RESULT_HOST_NOT_APPROVED'}]){
   const timers=[],calls=[];
-  const context={setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout:()=>{},location:{hash:'#video-studio'},sdLiveBase:()=>'/api/aiide-video',sdText:()=>{},sdRenderLiveJobs:async()=>{},api:async(path,options)=>{calls.push({path,options});return {job:{status:'ready'}};}};
+  const context={setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout:()=>{},location:{hash:'#video-studio'},sdLiveBase:()=>'/api/video',sdText:()=>{},sdRenderLiveJobs:async()=>{},api:async(path,options)=>{calls.push({path,options});return {job:{status:'ready'}};}};
   vm.createContext(context);vm.runInContext(polling,context);
   context.snapshot={jobs:[{id:'blocked',...blocker},{id:'older-running',status:'running'}]};
   vm.runInContext('sdQueuePoll(snapshot)',context);assert.equal(timers.length,1);
-  await timers.shift()();assert.equal(calls.length,1);assert.equal(calls[0].path,'/api/aiide-video/jobs/older-running/check');
+  await timers.shift()();assert.equal(calls.length,1);assert.equal(calls[0].path,'/api/video/jobs/older-running/check');
   assert.equal(calls[0].options.method,'POST');assert.deepEqual(JSON.parse(JSON.stringify(calls[0].options.body)),{});
   assert.equal(calls.some(c=>c.path.includes('submit')),false);
  }
@@ -124,7 +125,7 @@ test('F2: terminal/error jobs cannot block polling older active jobs; poller onl
 
 test('F4: long storyboard prompts remain intact and can be edited into a valid video draft',async()=>{
  const h=await harness();try{
-  const longInput={...input,screenplay:'INT. STUDIO - DAY\nRANI\nDialog ini tidak boleh berubah.\n'+('Deskripsi panjang aksi Rani. '.repeat(180))};
+  const longInput={...input,screenplay:'INT. STUDIO - DAY\nRANI\nDialog ini tidak boleh berubah.\n'+('Deskripsi panjang aksi Rani. '.repeat(750))};
   const compiled=compileWorkspace(longInput),original=compiled.prompts[0].prompt;
   assert(original.length>VIDEO_PROMPT_MAX_CHARS);assert.match(original,/Dialog ini tidak boleh berubah/);
   const source=await readFile(new URL('../app.js',import.meta.url),'utf8');

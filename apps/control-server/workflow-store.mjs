@@ -191,7 +191,7 @@ export function validateWorkflow(v) {
     name: txt(r.name, 180),
     sha256: txt(r.sha256, 64),
   }));
-  d.qcSource = ["operator", "aiide"].includes(d.qcSource) ? d.qcSource : null;
+  d.qcSource = ["operator", "hubmodel"].includes(d.qcSource) ? d.qcSource : null;
   return d;
 }
 function promptFor(s, d) {
@@ -592,7 +592,7 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         )
           throw bad("WORKFLOW_ALREADY_DISPATCHED", 409);
         if (input.consent !== "I_ACCEPT_PROVIDER_CHARGES")
-          throw bad("AIIDE_COST_CONSENT_REQUIRED", 403);
+          throw bad("VIDEO_COST_CONSENT_REQUIRED", 403);
         if (r.dispatches.length >= 500) throw bad("WORKFLOW_HISTORY_FULL", 409);
         // Validate before making a durable dispatch claim.
         const request = await submitVideo.prepare(s, r.data, input.settings);

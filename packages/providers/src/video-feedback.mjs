@@ -29,7 +29,7 @@ export function feedbackCode(data, status) {
     status === 400 ||
     status === 422
   )
-    return "AIIDE_INVALID_PARAMETER";
+    return "VIDEO_INVALID_PARAMETER";
   return "VIDEO_PROVIDER_FAILED";
 }
 export function providerProgress(value) {

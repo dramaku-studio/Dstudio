@@ -2,8 +2,8 @@
 import {mkdir,readFile,writeFile,rename,open,lstat,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
-import {compileSeedanceRequest} from '../../providers/src/seedance.mjs';
-import {compileAiideRequest,validateProviderReference} from '../../providers/src/aiide-video-plan.mjs';
+import {compileVideo} from '../../providers/src/video-routes.mjs';
+import {validateProviderReference} from '../../providers/src/video-plan.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const exec=promisify(execFile);
@@ -91,9 +91,9 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
   const ref=value===''?null:validateProviderReference(value);a.providerReference=ref;await persist();return structuredClone(a);
  });},
  async readAsset(id){const asset=this.resolveAsset(id);if(!asset)throw new AssetValidationError('ASSET_NOT_FOUND');const path=join(folder,asset.id+'.bin'),s=await lstat(path);if(!s.isFile()||s.isSymbolicLink()||s.size!==asset.bytes)throw new AssetValidationError('ASSET_INTEGRITY_FAILED');const bytes=await readFile(path);if(createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw new AssetValidationError('ASSET_INTEGRITY_FAILED');return {asset,bytes};},
- listJobs(){return jobs.slice(-100).reverse().map(j=>({id:j.id,provider:j.provider||'volcengine',projectId:j.projectId||null,model:j.model,mode:j.mode,status:j.status,requestHash:j.requestHash,createdAt:j.createdAt,attachmentCount:j.attachmentCount,paidCalls:j.paidCalls}));},
- async createJob(input,{provider='volcengine',projectId=null}={}){return serialize(async()=>{
-  const c=(provider==='aiide'?compileAiideRequest:compileSeedanceRequest)(input,id=>this.resolveAsset(id));const job={id:randomBytes(12).toString('hex'),provider,projectId,model:c.model,mode:c.mode,status:c.status,requestHash:c.requestHash,createdAt:new Date().toISOString(),attachmentCount:c.attachmentCount,paidCalls:0,request:c.input||{prompt:input.prompt,promptLanguage:input.promptLanguage??'id',model:input.model,mode:input.mode,resolution:input.resolution,ratio:input.ratio,duration:input.duration,generateAudio:input.generateAudio??true,watermark:input.watermark??false,draft:input.draft??false,...(input.seed===undefined?{}:{seed:input.seed}),assets:input.assets??[]},warnings:c.warnings};
+ listJobs(){return jobs.slice(-100).reverse().map(j=>({id:j.id,provider:j.provider||'hubmodel',projectId:j.projectId||null,model:j.model,mode:j.mode,status:j.status,requestHash:j.requestHash,createdAt:j.createdAt,attachmentCount:j.attachmentCount,paidCalls:j.paidCalls}));},
+ async createJob(input,{provider='hubmodel',projectId=null}={}){return serialize(async()=>{
+  const c=compileVideo(input,id=>this.resolveAsset(id));const job={id:randomBytes(12).toString('hex'),provider,projectId,model:c.model,mode:c.mode,status:c.status,requestHash:c.requestHash,createdAt:new Date().toISOString(),attachmentCount:c.attachmentCount,paidCalls:0,request:c.input||{prompt:input.prompt,promptLanguage:input.promptLanguage??'id',model:input.model,mode:input.mode,resolution:input.resolution,ratio:input.ratio,duration:input.duration,generateAudio:input.generateAudio??true,watermark:input.watermark??false,draft:input.draft??false,...(input.seed===undefined?{}:{seed:input.seed}),assets:input.assets??[]},warnings:c.warnings};
   if(jobs.length>=1000)throw new AssetValidationError('LOCAL_JOB_LIMIT');jobs.push(job);await persist();return {job,plan:c};
  });},
  async getJob(id){if(!validId.test(String(id)))throw new AssetValidationError('JOB_NOT_FOUND');const j=jobs.find(x=>x.id===id);if(!j)throw new AssetValidationError('JOB_NOT_FOUND');return structuredClone(j);},

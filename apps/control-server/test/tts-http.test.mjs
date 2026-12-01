@@ -38,11 +38,11 @@ test('TTS HTTP enforces login and CSRF; paid test generates MP3 and attaches to 
   assert.equal((await h.call('/api/seedance/assets')).data.assets[0].id,attach.data.asset.id);
  }finally{await h.close();}
 });
-test('TTS AIIDE cannot dispatch without verified entitlement even if key is saved',async()=>{
- const h=await harness();try{
+test('TTS cannot dispatch without verified entitlement even if key is saved',async()=>{
+ const h=await harness({ttsCapabilityVerified:false});try{
   await h.call('/api/login','POST',{token:'local-test-operator-token-1234567890'});
-  await h.call('/api/keys','POST',{slot:'voice_aiide',secret:'test-aiide-tts-secret-1234567890'});
-  const response=await h.call('/api/tts/generate','POST',{input:{...sample,provider:'aiide'},consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  await h.call('/api/keys','POST',{slot:'voice',secret:'test-tts-secret-1234567890'});
+  const response=await h.call('/api/tts/generate','POST',{input:sample,consent:'I_ACCEPT_PROVIDER_CHARGES'});
   assert.equal(response.status,403);assert.equal(response.data.error,'TTS_PROVIDER_CAPABILITY_UNVERIFIED');assert.equal(h.getCalls(),0);
  }finally{await h.close();}
 });

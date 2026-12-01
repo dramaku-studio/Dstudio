@@ -13,27 +13,24 @@ import {createEncryptedVault} from '../../packages/security/src/vault.mjs';
 import {createEncryptedKeyPools} from '../../packages/security/src/key-pools.mjs';
 import {createOfflineDemo} from './demo-engine.mjs';
 import {createWorkspaceStore,portableHash} from './workspace.mjs';
-import {seedanceCatalog,compileSeedanceRequest} from '../../packages/providers/src/seedance.mjs';
 import {createSeedanceLocalStore} from '../../packages/media/src/seedance-local-store.mjs';
-import {createLocalLiveEngine} from './local-live.mjs';
-import {createAiideVideoEngine} from './aiide-video.mjs';
+import {createVideoEngine} from './video-engine.mjs';
 import {createLocalTtsEngine} from './tts-engine.mjs';
-import {createAiideActivation} from './aiide-activation.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {referenceDelivery} from './reference-delivery.mjs';
-import {profiles,routedModelId} from '../../packages/providers/src/video-routes.mjs';
-import {createStudioCapabilities} from './studio-capabilities.mjs';
+import {profiles,routedModelId,compileVideo} from '../../packages/providers/src/video-routes.mjs';
+import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {openCredits} from './credit-ledger.mjs';
 import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
-import {aiideVideoCatalog,compileAiideRequest} from '../../packages/providers/src/aiide-video-plan.mjs';
-import {testAiideLocally} from './aiide-local-test.mjs';
+import {videoCatalog} from '../../packages/providers/src/video-plan.mjs';
+import {testVideoLocally} from './video-local-test.mjs';
 import {createProductionStore} from './production.mjs';
 import {createProjectPackages} from './project-package.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,liveEnabled=false,capabilityVerified=false,liveFetchImpl=fetch,aiideAutoActivate=false,aiideVideoEnabled=false,aiideVideoCapabilityVerified=false,aiideReadOnlyEnabled=false,aiideVideoFetchImpl=fetch,aiideMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,aiideTtsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,publicOrigin=null,managedVideo=false,channelFetch=aiideVideoFetchImpl,channelMediaHosts={}}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,publicOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
  if(!['127.0.0.1','::1'].includes(host))throw Error('Local operator console refuses public bind');
  if(typeof adminToken!=='string'||adminToken.length<20)throw Error('Set DRAMASAKU_LOCAL_ADMIN_TOKEN (20+ chars); not committed to repository');
  let external=null;
@@ -56,13 +53,11 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  const password=teamLogin?teamPassword(join(dirname(vaultFile),'team-password.json')):null;
  const vault=createEncryptedVault({file:vaultFile,key:vaultKey});
  const keyPools=createEncryptedKeyPools({file:resolve(dirname(vaultFile),'key-pools.enc.json'),key:vaultKey});
- const activation=aiideAutoActivate?createAiideActivation({keyPools,fetchImpl:keyTestFetchImpl}):null;
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
  const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
  const delivery=referenceDelivery(external?.origin??null,vaultKey,seedance);
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const workspace=createWorkspaceStore({file:resolve(dirname(vaultFile),'creative-workspace.json')});
- const live=createLocalLiveEngine({root:resolve(dirname(vaultFile),'live-video'),loadApiKey:()=>vault.getForServerOnly('volcengine_las'),fetchImpl:liveFetchImpl,enabled:liveEnabled,capabilityVerified,maxDaily:1});
  // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
  // Flat per-submit; konflik flat vs per-detik katalog ditampilkan sebagai catatan.
  const hubmodelDocsPrice={
@@ -77,37 +72,21 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
   'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791 (terbukti Tes 02)'},
   'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
  };
- // Harga docs 888API (https://888api.xin, kartu harga resmi; terakhir
- // dibaca langsung 26 Nov 2026, dikonfirmasi tidak berubah 30 Nov 2026
- // di cek mingguan; re-verifikasi ronde ini GAGAL — situs timeout).
- // Lite/max FLAT per request (bukan per detik); flash per-detik.
- // Kontak resmi HANYA grup WeChat + QQ 1062453479 (email 888api@outlook.com
- // + QQ 618199808 BELUM terverifikasi — jangan dipakai sebagai fakta).
- const eightApiDocsPrice={
-  'seedance2.5-720p-lite':{cny:3.5,perSecond:false,note:'Kartu harga resmi: flat ¥3,5/video (4–30 dtk) · 30 dtk ¥3,50 ≈ Rp9.597 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
-  'seedance2.5-720-max':{cny:5,perSecond:false,note:'Kartu harga resmi: flat ¥5/video · 30 dtk ¥5,00 ≈ Rp13.710 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
-  'seedance2.5-flash-720p':{cny:0.20,perSecond:true,note:'Kartu harga resmi: ¥0,20/dtk · 30 dtk ¥6,00 ≈ Rp16.452 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
- };
- const aiideVideo=createAiideVideoEngine({creditLedger:billing,priceVideo:({provider,model})=>{
-  // Tarif Hubmodel dari hubmodelDocsPrice + tarif 888API dari
-  // eightApiDocsPrice. Hanya dibaca saat submit/settle. Provider tanpa
-  // tarif terbukti -> null -> job ditandai needs_settlement.
-  if(provider==='888api'){
-   const eight=eightApiDocsPrice[model];
-   if(!eight)return null;
-   return {unitPrice:String(eight.cny),blockSize:1,basis:eight.perSecond?'per-second':'per-submit',source:eight.perSecond?'888api-catalog':'888api-docs-flat'};
-  }
+ const videoEngine=createVideoEngine({creditLedger:billing,priceVideo:({provider,model})=>{
+  // Tarif Hubmodel dari hubmodelDocsPrice. Hanya dibaca saat
+  // submit/settle. Provider tanpa tarif terbukti -> null -> job
+  // ditandai needs_settlement.
   if(provider!=='hubmodel')return null;
   const hub=hubmodelDocsPrice[model];
   if(!hub)return null;
   return {unitPrice:String(hub.cny),blockSize:1,basis:hub.perSecond?'per-second':'per-submit',source:hub.perSecond?'hubmodel-catalog-live':'hubmodel-docs-flat'};
- },root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null,maxDaily:1});
+ },root:resolve(dirname(vaultFile),'video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,fetchImpl:videoFetchImpl,enabled:videoEnabled,capabilityVerified:videoCapabilityVerified,readOnlyEnabled:readOnlyEnabled,allowedMediaHosts:videoMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'dramasaku-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null,maxDaily:1});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
  // (Aktif + contractReady + mode auto/manual, urut prioritas). Kalau tidak
  // ada route aktif, dipakai provider manual yang dipilih admin.
- const creativeRouteProviders=()=>{const policy=aiideVideo.control();const ordered=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)).sort((a,b)=>a.priority-b.priority).map(r=>r.id);return ordered.length?ordered:[policy.manual??'aiide'];};
+ const creativeRouteProviders=()=>{const policy=videoEngine.control();const ordered=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)).sort((a,b)=>a.priority-b.priority).map(r=>r.id);return ordered.length?ordered:[policy.manual??'hubmodel'];};
  const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,routeProviders:creativeRouteProviders});
- const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,aiideCapabilityVerified:aiideTtsCapabilityVerified,maxDaily:1});
+ const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,maxDaily:1});
  const production=createProductionStore({root:resolve(dirname(vaultFile),'production'),workspace,assets:seedance});
  const workflow=createWorkflowStore({root:resolve(dirname(vaultFile),'workflow'),workspace,assets:seedance,submitVideo:{
   prepare:async(shot,data,settings)=>{
@@ -115,29 +94,29 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    for(const ref of shot.assetIds){const a=data.assets.find(a=>a.id===ref);if(a?.assetId)await seedance.inspectAsset(a.assetId);}
    if(shot.assetIds.length&&settings.mode==='text_to_video')throw Object.assign(Error('WORKFLOW_REFERENCES_REQUIRED'),{code:'WORKFLOW_REFERENCES_REQUIRED',status:422});
    const input={model:settings.model,mode:settings.mode,prompt:shot.prompt||workflow.promptFor(shot,data),duration:shot.duration,ratio:settings.ratio||data.target.ratio,resolution:settings.resolution,generateAudio:settings.generateAudio===true,watermark:false,assets:settings.mode==='text_to_video'?[]:shot.assetIds.map(ref=>data.assets.find(a=>a.id===ref)).filter(a=>a?.assetId).map(a=>{const f=seedance.resolveAsset(a.assetId);return {assetId:a.assetId,role:settings.mode==='image_to_video'?'first_frame':'reference_'+f.kind};})};
-   compileAiideRequest(input,id=>seedance.resolveAsset(id),{forDispatch:true});return {input,consent:'I_ACCEPT_PROVIDER_CHARGES'};
+   compileVideo(input,id=>seedance.resolveAsset(id),{forDispatch:true});return {input,consent:'I_ACCEPT_PROVIDER_CHARGES'};
   },
-  send:(request,projectId)=>aiideVideo.submit(request,projectId),
-  status:id=>{try{return aiideVideo.job(id);}catch{return null;}}
+  send:(request,projectId)=>videoEngine.submit(request,projectId),
+  status:id=>{try{return videoEngine.job(id);}catch{return null;}}
  }});
  const packages=createProjectPackages({root:dirname(vaultFile),workspace,assets:seedance,production,tts});
  let edits=Promise.resolve();const edit=fn=>{const p=edits.then(fn);edits=p.catch(()=>{});return p;};
  const currentProject=async()=>(await workspace.read())?.projectId||null;
  const inspectInput=async input=>{for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
  async function videoStatus(owner,member=false){
-    const data=await aiideVideo.list(owner),policy=aiideVideo.control();
+    const data=await videoEngine.list(owner),policy=videoEngine.control();
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
     if(!managedVideo)return {...data,...visibility,serverPolling:true};
     const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=r.quote)
       .sort((a,b)=>a.priority-b.priority);
-    const ids=await Promise.all(routes.map(r=>r.id==='aiide'&&data.autoActivation?data.availableModels:aiideVideo.channelModelIds(r.id)));
+    const ids=await Promise.all(routes.map(r=>videoEngine.channelModelIds(r.id)));
     const availableModels=ids.flat();
-    const models=[...aiideVideoCatalog().models,...profiles];
+    const models=videoCatalog().models;
     const variants=routes.map((r,i)=>models.find(m=>m.id===routedModelId(r.id)&&ids[i].includes(m.id))).filter(Boolean);
     const automaticFormat=variants.length?{...variants[0],id:'dramasaku-seedance-2.5',label:'Seedance 2.5 · Admin routing',
       resolutions:[...new Set(variants.flatMap(m=>m.resolutions))],variants}:null;
     if(automaticFormat)availableModels.push(automaticFormat.id);
-    return {...data,...visibility,availableModels,automaticFormat,activeProvider:routes[0]?.id??policy.manual,enabled:Boolean((aiideAutoActivate||aiideVideoEnabled)&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,maxDaily:null,serverPolling:true};
+    return {...data,...visibility,availableModels,automaticFormat,activeProvider:routes[0]?.id??policy.manual,enabled:Boolean(videoEnabled&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,maxDaily:null,serverPolling:true};
  }
  const localTools=()=>Promise.all(['ffmpeg','ffprobe'].map(async command=>{
   try{
@@ -191,10 +170,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/i18n.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'i18n.js')));return;}
    if(req.method==='GET'&&p==='/internal.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'internal.js')));return;}
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
-   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:managedVideo?Boolean((aiideAutoActivate||aiideVideoEnabled)&&aiideVideo.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=r.quote)):(liveEnabled&&capabilityVerified)||(activation?(await activation.status({cachedOnly:true})).ready:(aiideVideoEnabled&&aiideVideoCapabilityVerified))||(ttsEnabled&&(ttsCapabilityVerified||aiideTtsCapabilityVerified))});
+   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=r.quote)):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
    const s=session(req);
-   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,csrf:s?.csrf??null,offlineOnly:!aiideAutoActivate&&!aiideVideoEnabled&&!liveEnabled&&!ttsEnabled});
+   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,csrf:s?.csrf??null,offlineOnly:!videoEnabled&&!ttsEnabled});
    if(req.method==='POST'&&p==='/api/login'){
      if(publicRequest&&(!password||!await password.configured()))return fail(403,'PUBLIC_PASSWORD_SETUP_REQUIRED');
      const body=await readJson();
@@ -213,7 +192,6 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/admin-keys.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'admin-keys.js')));return;}
    if(req.method==='GET'&&p==='/provider-cards.mjs'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'provider-cards.mjs')));return;}
    if(req.method==='GET'&&p==='/credits.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'credits.js')));return;}
-   if(req.method==='GET'&&p==='/video-control.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-control.js')));return;}
    if(req.method==='POST'||req.method==='DELETE'||req.method==='PATCH'){
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
@@ -241,14 +219,14 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
       const balances=credits.lotBalances().filter(l=>l.provider===provider);
       if(!balances.length)return;
       const remainingRp=balances.reduce((n,l)=>n+l.remainingRp,0);
-      const control=aiideVideo.control();
+      const control=videoEngine.control();
       const route=control.routes.find(r=>r.id===provider);
       if(!route)return false;
       // Tanpa perubahan angka, jangan panggil configure(): tiap configure()
       // menaikkan revision + menulis ulang — sinkron di tiap buka halaman
       // tidak boleh membuat tab lain gagal simpan karena revision basi.
       if(route.credit===remainingRp)return true;
-      await aiideVideo.configure({provider,enabled:route.enabled,limit:route.limit,priority:route.priority,quote:route.quote,credit:remainingRp,mode:control.mode,manual:control.manual,revision:control.revision});
+      await videoEngine.configure({provider,enabled:route.enabled,limit:route.limit,priority:route.priority,quote:route.quote,credit:remainingRp,mode:control.mode,manual:control.manual,revision:control.revision});
       return true;
     }catch(e){console.error('syncRouteCredit failed',provider,e?.message);return false;}
   }
@@ -259,7 +237,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
   // pending untuk ACC manual.
   async function tryAutoApprove(owner,body){
     try{
-      const control=aiideVideo.control();
+      const control=videoEngine.control();
       const routes=creativeRouteProviders().map(id=>control.routes.find(r=>r.id===id)).filter(Boolean);
       const decision=evaluateAutoApprove({amount:body.amount,routes,lots:credits.lotBalances()});
       if(!decision.approved)return {autoApproved:false,reason:decision.reason,reasonText:autoApproveReasonText(decision.reason)};
@@ -275,7 +253,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      if(req.method==='GET'&&p==='/api/credits/admin'){
        const data=credits.admin();
        for(const u of data.usage)if(['video','motion'].includes(u.studio)){
-         try{const job=aiideVideo.job(u.job);u.taskId=job.providerTaskId;u.jobState=job.status;u.needsSettlement=job.needsSettlement===true;u.settleError=job.settleError||null;}catch{}
+         try{const job=videoEngine.job(u.job);u.taskId=job.providerTaskId;u.jobState=job.status;u.needsSettlement=job.needsSettlement===true;u.settleError=job.settleError||null;}catch{}
        }
        return send(200,{...data,users:[{id:'local-admin',label:'Admin'}]});
      }
@@ -287,7 +265,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
          credits.fund(body);
         if(body.lot){const lot=credits.lotBalances().find(l=>l.id===body.lot);if(lot)await syncRouteCredit(lot.provider);}
        }else if(p==='/api/credits/settle'){
-         if(['waiting','sending'].includes(aiideVideo.creditJob(body.job)?.state))return fail(409,'CREDIT_NOT_SENT');
+         if(['waiting','sending'].includes(videoEngine.creditJob(body.job)?.state))return fail(409,'CREDIT_NOT_SENT');
          credits.settle(body);
          const row=credits.admin().usage.find(u=>u.job===body.job);
          // Settle mengurangi sisa lot -> sinkronkan sisa anggaran rute
@@ -303,14 +281,14 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      }
      return fail(404,'UNKNOWN_ACTION');
    }
-   if(req.method==='POST'&&p==='/api/video-control/reconcile')return send(200,await aiideVideo.reconcile(await readJson()));
-   if(req.method==='GET'&&p==='/api/video-control')return send(200,{...aiideVideo.control(),accounts:[],jobs:(await aiideVideo.list()).jobs});
-   if(req.method==='POST'&&p==='/api/video-control'){const data=await readJson();return send(200,await aiideVideo.configure(data));}
+   if(req.method==='POST'&&p==='/api/video-control/reconcile')return send(200,await videoEngine.reconcile(await readJson()));
+   if(req.method==='GET'&&p==='/api/video-control')return send(200,{...videoEngine.control(),accounts:[],jobs:(await videoEngine.list()).jobs});
+   if(req.method==='POST'&&p==='/api/video-control'){const data=await readJson();return send(200,await videoEngine.configure(data));}
    if(req.method==='GET'&&p==='/api/workflow'){
-    const state=await workflow.state(),live=await aiideVideo.list();
-    state.dispatches=state.dispatches.map(d=>{if(!d.jobId)return d;try{return {...d,job:aiideVideo.job(d.jobId)};}catch{return d;}});
-    let llmModels=[];if(activation)llmModels=(await activation.status()).catalogModels?.filter(m=>/(deepseek|claude|gpt-|gemini|kimi|glm)/i.test(m)&&!/(image|audio|video|veo|sora)/i.test(m))||[];
-    return send(200,{...state,live,llmModels});
+    const state=await workflow.state(),live=await videoEngine.list();
+    state.dispatches=state.dispatches.map(d=>{if(!d.jobId)return d;try{return {...d,job:videoEngine.job(d.jobId)};}catch{return d;}});
+    let llmModels=[],llmProvider=null;const creative=await studioCapabilities.status({service:'llm'});llmProvider=creative.provider??null;llmModels=(creative.catalogModels||[]).filter(isLlmModel);
+    return send(200,{...state,live,llmModels,llmProvider});
    }
    if(req.method==='GET'&&p==='/api/workflow/example')return send(200,JSON.parse(await readFile(resolve(dir,'../../examples/workflow-romcom.json'),'utf8')));
    if(req.method==='POST'&&p==='/api/workflow/save'){const body=await readJson(700000);return send(200,await edit(()=>workflow.save(body)));}
@@ -329,14 +307,14 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     let data=before.data;
     if(body.operation==='qc'){
      if(data.rubric.length!==10)return fail(422,'WORKFLOW_RUBRIC_REQUIRED');
-     const result=await runWorkflowLlm({data,operation:'qc',model:body.model,keyPools,activation,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
-     data=validateWorkflow({...data,scores:result.scores,hardChecks:result.hardChecks,qcSource:'aiide'});
-    }else if(body.mode==='aiide'){
-     const result=await runWorkflowLlm({data,operation:'analyse',model:body.model,keyPools,activation,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
+     const result=await runWorkflowLlm({data,operation:'qc',model:body.model,keyPools,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
+     data=validateWorkflow({...data,scores:result.scores,hardChecks:result.hardChecks,qcSource:'hubmodel'});
+    }else if(body.mode==='hubmodel'){
+     const result=await runWorkflowLlm({data,operation:'analyse',model:body.model,keyPools,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
      data=validateWorkflow({...data,assets:result.assets,scenes:result.scenes,shots:result.shots,hardGoals:result.hardGoals,scores:[],hardChecks:[],qcSource:null});
     }else data=validateWorkflow(localWorkflowPlan(data));
     if(!workflowTimeline(data).valid)return fail(422,'WORKFLOW_DURATION_MISMATCH');
-    return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC AIIDE':body.mode==='aiide'?'Mapping AIIDE':'Kerangka mapping lokal'})));
+    return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC Hubmodel':body.mode==='hubmodel'?'Mapping Hubmodel':'Kerangka mapping lokal'})));
     }finally{workflowOperations.delete(operationKey);}
 
    }
@@ -377,7 +355,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      const imported=await edit(()=>workspace.importPortable(input.project,{replace:input.replace===true,expectedCurrentInputHash:input.expectedCurrentInputHash??null}));return send(200,{workspace:imported});
    }
    if(req.method==='GET'&&p==='/api/image/status')return send(200,{liveAvailable:false,configured:false,reason:'IMAGE_PROVIDER_ADAPTER_NOT_CONNECTED',paidCalls:false});
-   if(req.method==='GET'&&p==='/api/seedance/catalog')return send(200,seedanceCatalog());
+   if(req.method==='GET'&&p==='/api/seedance/catalog')return send(200,videoCatalog());
    if(req.method==='GET'&&p==='/api/tts/status'){const state=await tts.list(),projectId=await currentProject();state.jobs=state.jobs.filter(j=>!j.projectId||j.projectId===projectId);return send(200,state);}
    if(req.method==='POST'&&p==='/api/tts/preview')return send(200,tts.preview(await readJson(16000)));
    if(req.method==='POST'&&p==='/api/tts/draft')return send(201,{job:await tts.draft(await readJson(16000),{projectId:await currentProject()})});
@@ -389,33 +367,33 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='POST'&&/^\/api\/tts\/jobs\/[a-f0-9]{24}\/attach$/.test(p)){
      const audio=await tts.audio(p.split('/')[4]);const asset=await seedance.addAsset(audio.bytes,'dramasaku-voiceover.mp3',{projectId:await currentProject()});return send(201,{asset});
    }
-   if(req.method==='GET'&&p==='/api/aiide-video/catalog')return send(200,aiideVideoCatalog());
-   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await inspectInput(await readJson(16000));if(managedVideo){const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{...plan,quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote});}return send(200,compileAiideRequest(input,id=>seedance.resolveAsset(id)));}
-   if(req.method==='POST'&&p==='/api/aiide-video/test')return send(200,await testAiideLocally(await readJson(16000),seedance));
-   if(req.method==='GET'&&p==='/api/aiide-video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>!j.projectId||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider==='aiide'),legacyJobs:jobs.filter(j=>j.provider!=='aiide')});}
-   if(req.method==='POST'&&p==='/api/aiide-video/drafts'){const input=await inspectInput(await readJson(16000));return send(201,await seedance.createJob(input,{provider:'aiide',projectId:await currentProject()}));}
-   if(req.method==='GET'&&/^\/api\/aiide-video\/drafts\/[a-f0-9]{24}$/.test(p)){const job=await seedance.getJob(p.split('/')[4]);if(job.provider!=='aiide')return fail(404,'JOB_NOT_FOUND');return send(200,{job});}
+   if(req.method==='GET'&&p==='/api/video/catalog')return send(200,videoCatalog());
+   if(req.method==='POST'&&p==='/api/video/preview'){const input=await inspectInput(await readJson(100000));if(managedVideo){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{...plan,quote:videoEngine.control().routes.find(r=>r.id===plan.provider)?.quote});}return send(200,compileVideo(input,id=>seedance.resolveAsset(id)));}
+   if(req.method==='POST'&&p==='/api/video/test'){const input=await readJson(100000);if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
+   if(req.method==='GET'&&p==='/api/video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>!j.projectId||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider==='hubmodel'),legacyJobs:jobs.filter(j=>j.provider!=='hubmodel')});}
+   if(req.method==='POST'&&p==='/api/video/drafts'){const input=await inspectInput(await readJson(100000));return send(201,await seedance.createJob(input,{provider:'hubmodel',projectId:await currentProject()}));}
+   if(req.method==='GET'&&/^\/api\/video\/drafts\/[a-f0-9]{24}$/.test(p)){const job=await seedance.getJob(p.split('/')[4]);if(job.provider!=='hubmodel')return fail(404,'JOB_NOT_FOUND');return send(200,{job});}
    if(req.method==='GET'&&p==='/api/production')return send(200,await production.state());
    if(req.method==='POST'&&/^\/api\/production\/(brief|review|timeline|render)$/.test(p)){const input=await readJson(30000);return send(p.endsWith('/render')?202:200,await edit(()=>production[p.split('/')[3]](input)));}
    if(req.method==='GET'&&/^\/api\/production\/renders\/[a-f0-9]{24}\/media$/.test(p)){const media=await production.media(p.split('/')[4]);res.writeHead(200,{'content-type':'video/mp4','content-length':media.size,'content-disposition':'inline; filename=dramasaku-film-lokal.mp4',...security});media.stream.pipe(res);return;}
    if(req.method==='GET'&&p==='/api/project-package/export'){let skipped=0;const data=await edit(()=>packages.export({onMissingDrafts:n=>{skipped=n;}}));const body=JSON.stringify(data);res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename=dramasaku-project.studio.json','x-skipped-video-drafts':String(skipped),'content-length':Buffer.byteLength(body),...security});res.end(body);return;}
    if(req.method==='POST'&&p==='/api/project-package/preview')return send(200,packages.preview(await readJson(95_000_000)));
    if(req.method==='POST'&&p==='/api/project-package/import'){const input=await readJson(95_000_000);return send(200,await edit(()=>packages.import(input)));}
-   if(req.method==='GET'&&p==='/api/studio/status')return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:activation?(await activation.status()).ready:aiideVideoEnabled&&aiideVideoCapabilityVerified,paidTtsEnabled:ttsEnabled&&(ttsCapabilityVerified||aiideTtsCapabilityVerified),paidImageEnabled:false,readOnlyAiide:aiideReadOnlyEnabled,modelCount:aiideVideoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});
-   if(req.method==='GET'&&p==='/api/aiide-video/status')return send(200,await videoStatus());
-   if(req.method==='POST'&&p==='/api/aiide-video/import')return send(201,{job:await aiideVideo.importTask(await readJson(3000),await currentProject())});
-   if(req.method==='POST'&&p==='/api/aiide-video/submit'){const body=await readJson(16000);await inspectInput(body?.input);return send(201,{job:await aiideVideo.submit(body,await currentProject())});}
-   if(req.method==='POST'&&/^\/api\/aiide-video\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:await aiideVideo.check(p.split('/')[4])});
-   if(req.method==='POST'&&/^\/api\/aiide-video\/jobs\/[a-f0-9]{24}\/attach$/.test(p)){
+   if(req.method==='GET'&&p==='/api/studio/status')return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:videoEnabled&&videoCapabilityVerified,paidTtsEnabled:ttsEnabled&&ttsCapabilityVerified,paidImageEnabled:false,readOnlyVideo:readOnlyEnabled,modelCount:videoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});
+   if(req.method==='GET'&&p==='/api/video/status')return send(200,await videoStatus());
+   if(req.method==='POST'&&p==='/api/video/import')return send(201,{job:await videoEngine.importTask(await readJson(3000),await currentProject())});
+   if(req.method==='POST'&&p==='/api/video/submit'){const body=await readJson(100000);await inspectInput(body?.input);return send(201,{job:await videoEngine.submit(body,await currentProject())});}
+   if(req.method==='POST'&&/^\/api\/video\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:managedVideo?videoEngine.job(p.split('/')[4]):await videoEngine.check(p.split('/')[4])});
+   if(req.method==='POST'&&/^\/api\/video\/jobs\/[a-f0-9]{24}\/attach$/.test(p)){
      return await edit(async()=>{
-      const asset=await aiideVideo.attach(p.split('/')[4],await currentProject());
+      const asset=await videoEngine.attach(p.split('/')[4],await currentProject());
       return send(201,{asset});
      });
    }
-   if(req.method==='GET'&&/^\/api\/aiide-video\/jobs\/[a-f0-9]{24}\/media$/.test(p)){
-     const info=await aiideVideo.mediaPath(p.split('/')[4]);
+   if(req.method==='GET'&&/^\/api\/video\/jobs\/[a-f0-9]{24}\/media$/.test(p)){
+     const info=await videoEngine.mediaPath(p.split('/')[4]);
      const disposition=u.searchParams.get('download')==='1'?'attachment':'inline';
-     const headers={...security,'accept-ranges':'bytes','content-type':'video/mp4','content-disposition':disposition+'; filename="aiide-'+p.split('/')[4]+'.mp4"'};
+     const headers={...security,'accept-ranges':'bytes','content-type':'video/mp4','content-disposition':disposition+'; filename="dramasaku-'+p.split('/')[4]+'.mp4"'};
      let stream=info.stream;
      if(req.headers.range){
       const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
@@ -430,10 +408,6 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      }else res.writeHead(200,{...headers,'content-length':info.size});
      res.once('close',()=>stream.destroy());stream.on('error',()=>res.destroy());stream.pipe(res);return;
    }
-   if(req.method==='GET'&&p==='/api/live/status')return send(200,await live.list());
-   if(req.method==='POST'&&p==='/api/live/submit')return send(201,{job:await live.submit(await readJson(16000))});
-   if(req.method==='POST'&&/^\/api\/live\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:await live.check(p.split('/')[4])});
-   if(req.method==='GET'&&/^\/api\/live\/jobs\/[a-f0-9]{24}\/media$/.test(p)){const info=await live.mediaPath(p.split('/')[4]);res.writeHead(200,{'content-type':'video/mp4','content-length':info.size,'content-disposition':'inline; filename=dramasaku-live.mp4',...security});info.stream.pipe(res);return;}
    if(req.method==='DELETE'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}$/.test(p)){
     return await edit(async()=>{
      if(production.isRenderSource(p.split('/')[4]))return fail(409,'RENDER_BUSY');
@@ -456,17 +430,16 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/api/seedance/jobs')return send(200,{jobs:seedance.listJobs()});
    if(req.method==='GET'&&/^\/api\/seedance\/jobs\/[a-f0-9]{24}$/.test(p))return send(200,{job:await seedance.getJob(p.split('/')[4])});
    if(req.method==='POST'&&p==='/api/seedance/preview'){
-      const input=await readJson();const plan=compileSeedanceRequest(input,id=>seedance.resolveAsset(id));return send(200,plan);
+      const input=await readJson(100000);const plan=compileVideo(input,id=>seedance.resolveAsset(id));return send(200,plan);
    }
    if(req.method==='POST'&&p==='/api/seedance/jobs'){
-      const input=await readJson();const created=await seedance.createJob(input);return send(201,created);
+      const input=await readJson(100000);const created=await seedance.createJob(input);return send(201,created);
    }
    if(req.method==='GET'&&p==='/api/key-pools')return send(200,await keyPools.list());
    if(req.method==='POST'&&p==='/api/key-pools'){
      const input=await readJson(),key=await keyPools.add(keyOnboardingInput(input));
      let connection=null;
-     if(activation&&key.group==='video'&&key.provider==='aiide')connection=await activation.check(key.id);
-     else if(!input.group&&['aiide','openai','google'].includes(key.provider)){
+     if(!input.group&&['hubmodel','openai','google'].includes(key.provider)){
        try{connection=await keyConnection.test({keyId:key.id});}
        catch(e){connection={state:'unavailable',errorCode:e.code||'KEY_CHECK_UNAVAILABLE',matchingVideoModels:[]};}
      }
@@ -474,11 +447,11 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    }
    if(req.method==='POST'&&p==='/api/key-pools/test'){
      const body=await readJson(1000);if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='keyId')return fail(422,'KEY_CHECK_INPUT_INVALID');
-     const key=(await keyPools.list()).pools.find(p=>p.id==='video')?.keys.find(k=>k.id===body.keyId);return send(200,activation&&key?.provider==='aiide'?await activation.check(body.keyId,{fresh:true}):await keyConnection.test(body));
+     return send(200,await keyConnection.test(body));
    }
    if(req.method==='POST'&&p==='/api/key-pools/move-to-video'){
      const body=await readJson(1000);if(!body||Object.keys(body).join(',')!=='keyId')return fail(422,'KEY_CHECK_INPUT_INVALID');
-     const key=await keyPools.moveToVideo(body.keyId);return send(200,{key,connection:activation?await activation.check(key.id,{fresh:true}):null});
+     const key=await keyPools.moveToVideo(body.keyId);return send(200,{key,connection:null});
    }
    if(req.method==='POST'&&p==='/api/key-pools/policy'){
       const {group,strategy}=await readJson();return send(200,await keyPools.setPolicy(group,strategy));
@@ -513,11 +486,11 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
   await seedance.expireAssets(production.isRenderSource);
   await production.pruneMissingAssets();
  }
- return {server,vault,keyPools,demo,seedance,workspace,live,aiideVideo,tts,production,packages,workflow,listen:async()=>{await seedance.init();await live.init();await aiideVideo.init();await tts.init();await production.init();
+ return {server,vault,keyPools,demo,seedance,workspace,videoEngine,tts,production,packages,workflow,listen:async()=>{await seedance.init();await videoEngine.init();await tts.init();await production.init();
   if(managedVideo){
    credits=openCredits(join(dirname(vaultFile),'internal-credit.sqlite'));
    for(const u of credits.pendingVideo()){
-    const job=aiideVideo.creditJob(u.job);
+    const job=videoEngine.creditJob(u.job);
     if(!job||job.released)credits.release(u.job);
    }
   }
@@ -538,16 +511,16 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
   let pollTimer;
   const retryAt=new Map();
   async function pollResults(){
-   if(managedVideo){try{await aiideVideo.pump();}catch{console.error('Video queue temporarily unavailable');}}
-   for(const id of aiideVideo.pendingIds()){
+   if(managedVideo){try{await videoEngine.pump();}catch{console.error('Video queue temporarily unavailable');}}
+   for(const id of videoEngine.pendingIds()){
     if(!server.listening||Date.now()<(retryAt.get(id)||0))continue;
-    try{await aiideVideo.check(id);retryAt.delete(id);}
+    try{await videoEngine.check(id);retryAt.delete(id);}
     catch{retryAt.set(id,Date.now()+60_000);}
    }
    if(server.listening){pollTimer=setTimeout(pollResults,10_000);pollTimer.unref();}
   }
-  if(aiideAutoActivate||aiideVideoEnabled||aiideReadOnlyEnabled){pollTimer=setTimeout(pollResults,10_000);pollTimer.unref();}
-  server.once('close',()=>{clearTimeout(timer);clearTimeout(pollTimer);void aiideVideo.close().catch(()=>{});credits?.close();});
+  if(videoEnabled||readOnlyEnabled){pollTimer=setTimeout(pollResults,10_000);pollTimer.unref();}
+  server.once('close',()=>{clearTimeout(timer);clearTimeout(pollTimer);void videoEngine.close().catch(()=>{});credits?.close();});
  }};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){

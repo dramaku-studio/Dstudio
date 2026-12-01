@@ -11,7 +11,7 @@ const harness=async (options={})=>{
  const root=await mkdtemp(join(tmpdir(),'ds-tts-'));
  let sent=0,auth=null,endpoint=null;
  const fetchImpl=async(url,opts)=>{sent++;endpoint=url;auth=opts.headers.authorization;return options.response??new Response(mp3,{status:200,headers:{'content-type':'audio/mpeg'}});};
- const engine=createLocalTtsEngine({root,loadApiKey:async slot=>slot==='voice'?'test-voice-key-private-8888':'test-aiide-voice-key',fetchImpl, ...options});await engine.init();
+ const engine=createLocalTtsEngine({root,loadApiKey:async slot=>slot==='voice'?'test-voice-key-private-8888':'test-other-voice-key',fetchImpl, ...options});await engine.init();
  return {engine,root,getSent:()=>sent,getAuth:()=>auth,getEndpoint:()=>endpoint,close:()=>rm(root,{force:true,recursive:true})};
 };
 test('speech planner validates text/voice/provider/speed and never returns secret',()=>{
@@ -26,12 +26,15 @@ test('TTS disabled by default; cannot accidentally call paid endpoint',async()=>
   assert.equal((await h.engine.draft(sample)).status,'draft');
  }finally{await h.close();}
 });
-test('TTS requires capability verification, never treats AIIDE chat support as voice entitlement',async()=>{
- const h=await harness({enabled:true,capabilityVerified:true,aiideCapabilityVerified:false});try{
-  await assert.rejects(h.engine.generate({input:{...sample,provider:'aiide'},consent:'I_ACCEPT_PROVIDER_CHARGES'}),e=>e.code==='TTS_PROVIDER_CAPABILITY_UNVERIFIED');
-  await assert.rejects(h.engine.generate({input:sample,consent:'NO'}),e=>e.code==='PAID_CONSENT_REQUIRED');
+test('TTS requires capability verification, never dispatches without verified entitlement',async()=>{
+ const h=await harness({enabled:true,capabilityVerified:false});try{
+  await assert.rejects(h.engine.generate({input:sample,consent:'I_ACCEPT_PROVIDER_CHARGES'}),e=>e.code==='TTS_PROVIDER_CAPABILITY_UNVERIFIED');
   assert.equal(h.getSent(),0);
  }finally{await h.close();}
+ const h2=await harness({enabled:true,capabilityVerified:true});try{
+  await assert.rejects(h2.engine.generate({input:sample,consent:'NO'}),e=>e.code==='PAID_CONSENT_REQUIRED');
+  assert.equal(h2.getSent(),0);
+ }finally{await h2.close();}
 });
 test('success stores private MP3 with SHA, no secret in metadata; duplicate paid request blocked',async()=>{
  const h=await harness({enabled:true,capabilityVerified:true});try{

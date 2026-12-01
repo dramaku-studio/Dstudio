@@ -19,23 +19,20 @@ import {
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
+// Dramasaku: SATU rute — Hubmodel saja (reset 1 Des 2026).
 const routes = [
-  { id: "888api", label: "Seedance 2.5 888API", enabled: true, contractReady: true, catalogModel: "seedance2.5-720p-lite", limit: 1, priority: 1, quote: 30000, credit: null, autoApprove: false },
-  { id: "hubmodel", label: "Seedance 2.5 Route 3", enabled: true, contractReady: true, catalogModel: "seedance2.5-S（全参考）", limit: 1, priority: 2, quote: 30000, credit: 18262, autoApprove: false },
-  { id: "aiide", label: "Dreamina Seedance 2.5", enabled: false, contractReady: true, catalogModel: "dreamina-seedance-2.5-hc", limit: 1, priority: 3, quote: 30000, credit: null, autoApprove: false },
+  { id: "hubmodel", label: "Seedance 2.5 Route 3", enabled: true, contractReady: true, catalogModel: "seedance2.5-S（全参考）", limit: 1, priority: 1, quote: 30000, credit: 18262, autoApprove: false },
 ];
 const keys = [
   { id: "a1b2c3d4e5f6a1b2c3d4e5f6", label: "Hubmodel utama", provider: "hubmodel", group: "video", enabled: true, remaining: 100, dailyLimit: 100 },
   { id: "b1b2c3d4e5f6a1b2c3d4e5f6", label: "Hubmodel kreatif", provider: "hubmodel", group: "creative", enabled: false, remaining: 5, dailyLimit: 100 },
-  { id: "c1b2c3d4e5f6a1b2c3d4e5f6", label: "AIIDE utama", provider: "aiide", group: "video", enabled: true, remaining: null, dailyLimit: null },
 ];
 const lots = [
   { id: "lot-hub-1", provider: "hubmodel", unit: "CNY", reference: "TOPUP-1", remainingCny: 6.66, remainingRp: 18262 },
-  { id: "lot-aiide-1", provider: "aiide", unit: "USD", reference: "TOPUP-A", remainingCny: 2.19, remainingRp: 35000 },
 ];
 const usage = [
   { job: "job-hub-1", provider: "hubmodel", studio: "video", state: "pending", cap: 30000, actual: null },
-  { job: "job-aiide-1", provider: "aiide", studio: "video", state: "settled", cap: 30000, actual: 28000 },
+  { job: "job-hub-2", provider: "hubmodel", studio: "video", state: "settled", cap: 30000, actual: 28000 },
 ];
 const requests = [{ id: "req-1", owner: "user-1", amount: 50000, status: "requested" }];
 const unknown = [{ id: "job-hub-stuck", provider: "hubmodel", model: "seedance2.5-S", status: "submission_unknown", providerTaskId: null }];
@@ -54,35 +51,36 @@ const checks = {
     matchingVideoModels: ["Seedance2.5 · 720P（全参考）"],
   },
 };
-const base = { routes, mode: "auto", manual: "888api", keys, lots, usage, requests, unknown, jobs, checks };
+const base = { routes, mode: "auto", manual: "hubmodel", keys, lots, usage, requests, unknown, jobs, checks };
 
 function cardFor(input, id) {
   return buildProviderCards(input).find((c) => c.id === id);
 }
 
-test("B2: provider tanpa key (888api) — kartu tetap ada, tanpa key, tanpa lot", () => {
-  const card = cardFor(base, "888api");
+test("B2: rute tanpa key — kartu tetap ada, tanpa key, lot tetap tampil", () => {
+  const card = cardFor({ ...base, keys: [] }, "hubmodel");
   assert.ok(card);
   assert.equal(card.hasKey, false);
   assert.equal(card.enabledKeyCount, 0);
   assert.equal(card.checkKeyId, null);
   assert.deepEqual(card.keys, []);
-  assert.deepEqual(card.lots, []);
-  assert.equal(card.lotRemainingRp, 0);
-  assert.equal(card.credit, null);
+  assert.equal(card.lots.length, 1);
+  assert.equal(card.lotRemainingRp, 18262);
+  assert.equal(card.credit, 18262);
   assert.equal(card.creditStale, false);
 });
 
-test("B2: provider tanpa lot (888api) vs provider dengan lot (hubmodel)", () => {
+test("B2: rute dengan lot vs tanpa lot", () => {
   const hub = cardFor(base, "hubmodel");
   assert.equal(hub.lots.length, 1);
   assert.equal(hub.lotRemainingRp, 18262);
   assert.deepEqual(hub.lotUnitsByUnit, [{ unit: "CNY", amount: 6.66 }]);
   assert.equal(hub.credit, 18262);
   assert.equal(hub.creditStale, false);
-  // Satuan lot lain (USD) ikut tampil apa adanya, bukan dipaksa CNY.
-  const aiide = cardFor(base, "aiide");
-  assert.deepEqual(aiide.lotUnitsByUnit, [{ unit: "USD", amount: 2.19 }]);
+  const noLot = cardFor({ ...base, lots: [] }, "hubmodel");
+  assert.deepEqual(noLot.lots, []);
+  assert.equal(noLot.lotRemainingRp, 0);
+  assert.deepEqual(noLot.lotUnitsByUnit, []);
 });
 
 test("B2: provider dengan job nyangkut — stuck + antrean + pemakaian pending", () => {
@@ -94,9 +92,9 @@ test("B2: provider dengan job nyangkut — stuck + antrean + pemakaian pending",
   assert.equal(hub.pendingUsage[0].job, "job-hub-1");
   assert.equal(hub.pendingRequestCount, 1);
   assert.deepEqual(hub.firstPendingRequest, { id: "req-1", owner: "user-1", amount: 50000 });
-  const api888 = cardFor(base, "888api");
-  assert.equal(api888.stuck.length, 0);
-  assert.equal(api888.pendingUsage.length, 0);
+  const noLot = cardFor({ ...base, lots: [] }, "hubmodel");
+  assert.equal(noLot.stuck.length, 1);
+  assert.equal(noLot.pendingUsage.length, 1);
 });
 
 test("B2: credit basi ditandai bila route.credit != jumlah sisa lot", () => {
@@ -108,11 +106,11 @@ test("B2: credit basi ditandai bila route.credit != jumlah sisa lot", () => {
 });
 
 test("B2: provider aktif mengikuti mode route (auto = prioritas, manual = pilihan)", () => {
-  assert.equal(cardFor(base, "888api").isActiveProvider, true);
-  assert.equal(cardFor(base, "hubmodel").isActiveProvider, false);
+  assert.equal(cardFor(base, "hubmodel").isActiveProvider, true);
   const manual = cardFor({ ...base, mode: "manual", manual: "hubmodel" }, "hubmodel");
   assert.equal(manual.isActiveProvider, true);
-  assert.equal(cardFor({ ...base, mode: "manual", manual: "hubmodel" }, "888api").isActiveProvider, false);
+  // Manual menunjuk provider tak dikenal -> jatuh kembali ke satu-satunya rute (hubmodel).
+  assert.equal(cardFor({ ...base, mode: "manual", manual: "other" }, "hubmodel").isActiveProvider, true);
 });
 
 test("B2: klasifikasi model dari katalog live — video cocok, LLM, gambar", () => {
@@ -122,11 +120,11 @@ test("B2: klasifikasi model dari katalog live — video cocok, LLM, gambar", () 
   assert.deepEqual(hub.models.llm, ["deepseek-chat"]);
   assert.deepEqual(hub.models.image, ["gpt-image-2"]);
   // Tanpa Periksa Koneksi: belum diperiksa, semua hitungan 0 (bukan tebakan).
-  const api888 = cardFor(base, "888api");
-  assert.equal(api888.models.checked, false);
-  assert.deepEqual(api888.models.video, []);
-  assert.deepEqual(api888.models.llm, []);
-  assert.deepEqual(api888.models.image, []);
+  const unchecked = cardFor({ ...base, checks: {} }, "hubmodel");
+  assert.equal(unchecked.models.checked, false);
+  assert.deepEqual(unchecked.models.video, []);
+  assert.deepEqual(unchecked.models.llm, []);
+  assert.deepEqual(unchecked.models.image, []);
   // Pola LLM sama dengan workflow-llm: gpt-video bukan LLM, veo/sora bukan.
   const cls = classifyCatalogModels(["gpt-4o", "gpt-video-1", "claude-sonnet", "veo-3", "kimi-k2", "flux-image"], []);
   assert.deepEqual(cls.llm, ["gpt-4o", "claude-sonnet", "kimi-k2"]);

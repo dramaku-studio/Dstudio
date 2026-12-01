@@ -11,7 +11,7 @@ const feedbackMessages = {
     "Total komitmen biaya klip melebihi Rp50.000.",
     "Total committed clip cost exceeds Rp50,000.",
   ],
-  AIIDE_POLL_UNAVAILABLE: [
+  VIDEO_POLL_UNAVAILABLE: [
     "Status sementara belum dapat dibaca. Engine akan mengecek kembali.",
     "Status is temporarily unavailable. The engine will check again.",
   ],
@@ -31,15 +31,15 @@ const feedbackMessages = {
     "Referensi belum dapat dibaca. Periksa URL dan masa berlaku.",
     "The reference could not be read. Check the URL and expiry.",
   ],
-  AIIDE_RESULT_HOST_NOT_APPROVED: [
+  VIDEO_RESULT_HOST_NOT_APPROVED: [
     "Hasil tersedia. Admin perlu memverifikasi host unduhan.",
     "Result available. The admin needs to verify the download host.",
   ],
-  AIIDE_VIDEO_FETCH_FAILED: [
+  VIDEO_VIDEO_FETCH_FAILED: [
     "Pengambilan MP4 tertunda. Engine mengambil ulang task yang sama.",
     "MP4 retrieval is pending. The engine will fetch the same task again.",
   ],
-  AIIDE_SUBMISSION_UNKNOWN: [
+  VIDEO_SUBMISSION_UNKNOWN: [
     "Pengiriman sedang direkonsiliasi.",
     "Submission is awaiting reconciliation.",
   ],
@@ -55,11 +55,11 @@ const feedbackMessages = {
     "Provider melaporkan kegagalan tanpa rincian yang dikenali.",
     "The provider reported a failure without a recognized reason.",
   ],
-  AIIDE_PROVIDER_FAILED: [
+  VIDEO_PROVIDER_FAILED: [
     "Provider melaporkan kegagalan.",
     "The provider reported a failure.",
   ],
-  AIIDE_INVALID_PARAMETER: [
+  VIDEO_INVALID_PARAMETER: [
     "Provider menolak parameter. Periksa pengaturan dan referensi.",
     "The provider rejected a parameter. Review settings and references.",
   ],
@@ -87,7 +87,7 @@ const feedbackMessages = {
     "Ada tag prompt yang belum memiliki lampiran.",
     "A prompt reference tag has no matching attachment.",
   ],
-  AIIDE_REQUEST_CHANGED: [
+  VIDEO_REQUEST_CHANGED: [
     "Prompt atau lampiran berubah. Periksa ulang.",
     "The prompt or attachments changed. Review again.",
   ],
@@ -95,11 +95,11 @@ const feedbackMessages = {
     "Admin telah memastikan task tidak dibuat.",
     "The admin confirmed the task was never created.",
   ],
-  AIIDE_MODEL_NOT_AVAILABLE: [
+  VIDEO_MODEL_NOT_AVAILABLE: [
     "Key belum memiliki akses model ini.",
     "The key does not have access to this model.",
   ],
-  AIIDE_NO_ACTIVE_KEY: [
+  VIDEO_NO_ACTIVE_KEY: [
     "Tambahkan key video aktif untuk provider ini.",
     "Add an active video key for this provider.",
   ],

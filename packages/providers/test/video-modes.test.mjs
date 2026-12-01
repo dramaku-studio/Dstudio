@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {videoCatalog,validateProviderReference} from '../src/video-plan.mjs';
+import {profiles,compileVideo,channelAdapter} from '../src/video-routes.mjs';
+const assets={
+ a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
+ b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
+ v:{id:'v',kind:'video',sha256:'3'.repeat(64),width:480,height:854,durationSeconds:4,fps:24,providerReference:'https://cdn.example.com/motion.mp4'},
+ a1:{id:'a1',kind:'audio',mime:'audio/mpeg',sha256:'4'.repeat(64),durationSeconds:4,providerReference:'https://cdn.example.com/sound.mp3'}
+};
+function request(model,mode){return {model:model.id,mode,prompt:'A camera slowly follows the subject.',ratio:model.ratioOptions[0],resolution:model.resolutions[0],duration:Math.max(5,model.minDuration),assets:mode==='text_to_video'?[]:[{assetId:'a',role:'reference_image'}]};}
+for(const model of profiles)for(const mode of model.modes)test(`Hubmodel contract: ${model.id} / ${mode}`,async()=>{
+ const input=request(model,mode),plan=compileVideo(input,id=>assets[id],{forDispatch:true}),sent=[];
+ const a=channelAdapter('hubmodel','dummy-no-real-key-123',async(url,opts)=>{sent.push({url,...opts});return Response.json({task_id:'contract-task-00001'});});
+ await a.submit(plan);assert.equal(sent.length,1);assert.equal(sent[0].url,'https://huatianli.cc/v1/video/generations');assert.equal(sent[0].redirect,'manual');
+ assert.equal(sent[0].headers.authorization,'Bearer dummy-no-real-key-123');
+ const body=JSON.parse(sent[0].body);assert.equal(body.model,model.id);assert.equal(body.prompt,input.prompt);assert.ok(!JSON.stringify(body).includes('dummy-no-real-key'));
+ assert.ok(!('seconds' in body));assert.equal(body.duration,input.duration);assert.equal(body.aspect_ratio,input.ratio);if(model.id==='Seedance2.5 · 720P（全参考）')assert.equal(body.resolution,undefined);else assert.equal(body.resolution,input.resolution);
+ assert.ok(!Object.keys(body).some(k=>k.endsWith('_refs')));
+ if(mode==='reference'){assert.deepEqual(body.content.map(c=>c.type),['image_url']);assert.equal(body.content[0].image_url.url,assets.a.providerReference);}
+});
+test('unsupported modes/models/flags cannot be enabled by attaching a key',()=>{
+ const input=request(profiles[0],'text_to_video');
+ for(const override of [{mode:'extend'},{model:'attacker-model'},{resolution:'1080p'},{seed:1},{draft:true},{duration:31}])assert.throws(()=>compileVideo({...input,...override}));
+ assert.equal(videoCatalog().modes.find(m=>m.id==='extend'),undefined);
+});
+test('references enforce roles, counts and explicit staging',()=>{
+ const model=profiles[0],input=request(model,'reference');
+ assert.throws(()=>compileVideo({...input,assets:[]},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
+ assert.throws(()=>compileVideo({...input,mode:'text_to_video'},id=>assets[id]),{code:'VIDEO_SETTINGS_UNSUPPORTED'});
+ const local=id=>({...assets[id],providerReference:undefined});const plan=compileVideo(input,local);assert.deepEqual(plan.missingReferences,['a']);
+ assert.throws(()=>compileVideo(input,local,{forDispatch:true}),{code:'VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE'});
+ const ref=compileVideo({...request(model,'reference'),assets:[{assetId:'a',role:'reference_image'},{assetId:'v',role:'reference_video'},{assetId:'a1',role:'reference_audio'}]},id=>assets[id]);assert.deepEqual(ref.payload.content.map(c=>c.type),['image_url','video_url','audio_url']);
+});
+test('reference addresses cannot target local files, localhost, private IPs or credentials',()=>{
+ for(const value of ['file:///tmp/a.png','http://cdn.example.com/a.png','https://127.0.0.1/a.png','https://10.0.0.1/a.png','https://[::1]/a.png','https://localhost/a.png','https://a.local/a.png','https://user:pass@cdn.example.com/a.png','https://cdn.example.com:8443/a.png'])assert.throws(()=>validateProviderReference(value));
+ assert.equal(validateProviderReference('mat_12345678'),'asset://mat_12345678');
+ assert.throws(()=>validateProviderReference('mat_12345678',{allowAsset:false}));
+});
+test('Hubmodel status envelope recovers the documented video URL',async()=>{
+ const adapter=channelAdapter('hubmodel','dummy-no-real-key-123',async()=>Response.json({data:{status:'completed',url:'https://cdn.example.com/render.mp4'}}));
+ assert.equal((await adapter.getStatus('task-status-001')).state,'succeeded');
+ assert.equal((await adapter.getStatus('task-status-001')).videoUrl,'https://cdn.example.com/render.mp4');
+ const queued=channelAdapter('hubmodel','x',async()=>Response.json({data:{status:'queued'}}));
+ assert.equal((await queued.getStatus('task-status-002')).state,'queued');
+ const failed=channelAdapter('hubmodel','x',async()=>Response.json({data:{status:'failed'}}));
+ assert.equal((await failed.getStatus('task-status-003')).state,'failed');
+});
