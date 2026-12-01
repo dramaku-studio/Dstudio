@@ -469,7 +469,6 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
 
 // CP-011: unified single-UI navigation. No second preview app or server needed.
 const pageMeta={
- 'wallet':['Kredit saya','Saldo dan pemakaian pribadi di semua studio.'],
  'credit-admin':['Pengelolaan Kredit','Konfirmasi dana tim dan cocokkan biaya dengan laporan provider.'],
  'overview':['Beranda','Buat cerita, gambar, video, dan kelola karya dalam satu tempat.'],
  'projects':['Proyek & Cerita','Tulis ide dan siapkan cerita berikutnya.'],

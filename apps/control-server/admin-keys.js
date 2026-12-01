@@ -151,29 +151,6 @@ async function loadVideoControl() {
   sdOptions("route-manual", options, controlSnapshot.manual);
   $("route-mode").value = controlSnapshot.mode;
   paintRoute();
-  const accounts = controlSnapshot.accounts || [];
-  const accountList = $("route-accounts");
-  accountList.replaceChildren();
-  for (const account of accounts) {
-    const row = internalNode("div", account.label);
-    row.append(
-      internalButton(videoText("Cabut akses", "Revoke access"), async () => {
-        if (
-          !confirm(videoText("Cabut akses akun ini?", "Revoke this account?"))
-        )
-          return;
-        try {
-          await api("/api/video-control/accounts/" + account.id, {
-            method: "DELETE",
-          });
-          await loadVideoControl();
-        } catch (e) {
-          sdText("route-message", videoMessage(e.message));
-        }
-      }),
-    );
-    accountList.append(row);
-  }
   const jobs = $("route-jobs");
   jobs.replaceChildren();
   for (const j of controlSnapshot.jobs || []) {

@@ -17,7 +17,7 @@ const appSrc=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const i18nSrc=await readFile(new URL('../i18n.js',import.meta.url),'utf8');
 
 const PASSWORD_IDS=['adminpass','old-password','new-password','repeat-password'];
-const VIEWS=['overview','projects','storyboard','image-studio','video-studio','motion-studio','voice-studio','film-studio','workflow','approvals','assets','history','help','credentials','team-password','audit','wallet','credit-admin'];
+const VIEWS=['overview','projects','storyboard','image-studio','video-studio','motion-studio','voice-studio','film-studio','workflow','approvals','assets','history','help','credentials','team-password','audit','credit-admin'];
 
 function makeClassList(){
  const set=new Set();
@@ -86,8 +86,11 @@ function buildSandbox(){
  return {sandbox,els,sections,winListeners,windowStub,toggles};
 }
 
-test('ui.html: section wallet dan credit-admin punya tag pembuka yang benar',()=>{
- assert.match(ui,/<section class="panel view-section" id="wallet">/);
+test('ui.html: halaman dompet user sudah dihapus; section credit-admin punya tag pembuka yang benar',()=>{
+ assert.doesNotMatch(ui,/id="wallet"/,'section #wallet (dompet user) harus sudah dihapus — UI admin saja');
+ assert.doesNotMatch(ui,/id="studio-credit-summary"/,'ringkasan pemakaian per-studio harus sudah dihapus dari header');
+ assert.doesNotMatch(ui,/data-go="wallet"/,'tombol Saldo saya tidak boleh lagi mengarah ke #wallet');
+ assert.match(ui,/id="credit-balance-link" data-go="credit-admin"/,'tombol Saldo saya harus membuka Pengelolaan Kredit');
  assert.match(ui,/<section class="panel view-section" id="credit-admin">/);
  assert.doesNotMatch(ui,/(^|\n)id="wallet">/,'teks mentah id="wallet"> masih ada');
  assert.doesNotMatch(ui,/(^|\n)id="credit-admin">/,'teks mentah id="credit-admin"> masih ada');
@@ -141,15 +144,14 @@ test('app.js dievaluasi: klik toggle membalik type input dan teks tombol',()=>{
  for(const other of PASSWORD_IDS.slice(1))assert.equal(els.get(other).type,'password');
 });
 
-test('app.js dievaluasi: #wallet dan #credit-admin kini view-section yang bisa dinavigasi',()=>{
+test('app.js dievaluasi: #wallet tidak lagi dikenal (jatuh ke Beranda); #credit-admin tetap bisa dinavigasi',()=>{
  const {sandbox,sections,winListeners,windowStub,els}=buildSandbox();
  assert.doesNotThrow(()=>vm.runInNewContext(appSrc,sandbox));
  const sectionById=(id)=>sections.find(s=>s.id===id);
  windowStub.location.hash='#wallet';
  for(const fn of winListeners.hashchange)fn();
- assert.equal(sectionById('wallet').classList.contains('is-active'),true);
- assert.equal(sectionById('team-password').classList.contains('is-active'),false);
- assert.equal(els.get('page-title').textContent,'Kredit saya');
+ assert.equal(sectionById('overview').classList.contains('is-active'),true,'hash #wallet harus jatuh kembali ke Beranda');
+ assert.equal(els.get('page-title').textContent,'Beranda');
  windowStub.location.hash='#credit-admin';
  for(const fn of winListeners.hashchange)fn();
  assert.equal(sectionById('credit-admin').classList.contains('is-active'),true);

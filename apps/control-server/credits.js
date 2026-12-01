@@ -4,12 +4,8 @@
   const types={topup:'Top-up pribadi',allocation:'Alokasi tim',correction:'Koreksi',pending:'Menunggu verifikasi biaya',overrun:'Review selisih',settled:'Terverifikasi',released:'Dana dilepas',confirmed:'Dikonfirmasi',requested:'Menunggu admin',invoice:'Biaya terverifikasi',measured:'Dihitung dari penggunaan',not_sent:'Tidak terkirim'};
   const errors={CREDIT_UNITS:'Periksa jumlah unit dan presisi desimal.',CREDIT_AMOUNT:'Periksa nominal rupiah.',CREDIT_REFERENCE:'Isi referensi dan alasan yang diperlukan.',CREDIT_DUPLICATE:'Referensi transaksi sudah digunakan.',CREDIT_INSUFFICIENT:'Saldo tersedia belum mencukupi.',CREDIT_RATE_MISSING:'Admin belum mengisi estimasi model ini.',CREDIT_NOT_SENT:'Job masih mengantre.',CREDIT_UNKNOWN:'Transaksi terkait tidak ditemukan.',CREDIT_LOT:'Pilih pembelian dengan provider yang sesuai.',CREDIT_LOT_EXHAUSTED:'Unit pembelian ini tidak mencukupi.',CREDIT_ALREADY_RECORDED:'Bukti biaya sudah tercatat. Gunakan koreksi untuk perubahan.',CREDIT_QUOTE_CHANGED:'Estimasi biaya berubah. Periksa lagi.',CREDIT_REQUEST_CHANGED:'Permintaan sudah diproses atau nominal berbeda.',CREDIT_INVALID:'Periksa pilihan studio, metode dan satuan.'};
   const msg=e=>errors[e.message]||e.message;
-  // Auto-approve (Mode Go-Live): hasil evaluasi dari POST /api/credits/request
-  // — alasan pending harus terlihat user saat request dibuat (tabel requests
-  // tidak punya kolom alasan persisten, jadi alasan tampil di pesan ini).
-  const requestMessage=res=>res?.autoApproved?'Saldo langsung aktif (persetujuan otomatis).':res?.reasonText?`Request tersimpan \u2014 menunggu admin: ${res.reasonText}`:'Transaksi tersimpan.';
   const el=id=>document.getElementById(id);
-  const text=(id,value)=>{el(id).textContent=value};
+  const text=(id,value)=>{const n=el(id);if(n)n.textContent=value};
   const date=s=>new Date(s).toLocaleString('id-ID');
   const fields=f=>Object.fromEntries(new FormData(f));
   const number=(f,...keys)=>{for(const k of keys)if(f[k]!==undefined&&f[k]!=='')f[k]=Number(f[k]);};
@@ -20,7 +16,7 @@
     if(entries.some(([v])=>v===old))target.value=old;
   }
   function table(id,headers,rows){
-    const root=el(id);root.replaceChildren();
+    const root=el(id);if(!root)return;root.replaceChildren();
     if(!rows.length){root.textContent='Belum ada transaksi.';return;}
     const t=document.createElement('table');
     const h=t.createTHead().insertRow();
@@ -29,7 +25,7 @@
     for(const row of rows){const tr=body.insertRow();for(const val of row){const td=tr.insertCell();if(val instanceof Node)td.append(val);else td.textContent=val??'—';}}
     root.className='credit-table';root.append(t);
   }
-  let active=false,admin=false,requestId=null,refreshSerial=0;
+  let active=false,admin=false,refreshSerial=0;
   function action(label,fn){const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;b.onclick=fn;return b;}
   let offers=[];
   let pricesUnavailable=false;
@@ -47,7 +43,7 @@
   const inactive=()=>words('Belum aktif','Currently unavailable');
   const priceText=(price)=>price==null?words('Tarif belum tersedia','Price unavailable'):fmt(price);
   function priceCards(unavailable=false){
-    const root=el('wallet-prices');root.replaceChildren();
+    const root=el('wallet-prices');if(!root)return;root.replaceChildren();
     for(const [studio,title] of Object.entries(studios)){
       const card=document.createElement('article'),header=document.createElement('strong');header.textContent=title;card.append(header);
       const rows=offers.filter(o=>o.studio===studio);
@@ -101,22 +97,15 @@
   document.addEventListener('change',refreshPrices);
   const workflow=el('workflow');
   if(workflow)new MutationObserver(changes=>{if(changes.some(c=>[...c.addedNodes].some(n=>n.nodeType===1)))buttons();}).observe(workflow,{childList:true,subtree:true});
-  async function wallet(){
+  async function refreshBalance(){
     if(!active)return;
     const serial=++refreshSerial,[data,prices]=await Promise.all([api('/api/credits/me'),api('/api/credits/prices').catch(()=>null)]);
     if(serial!==refreshSerial)return;
     offers=prices?.offers||[];pricesUnavailable=!prices;priceCards(pricesUnavailable);buttons();
-    text('credit-balance-link',(document.documentElement.lang==='en'?'Balance ':'Saldo ')+fmt(data.available));text('credit-available',fmt(data.available));text('credit-held',fmt(data.held));text('credit-spent',fmt(data.spent));
-    const current={'image-studio':'image','voice-studio':'voice','video-studio':'video','motion-studio':'motion','workflow':'workflow','previz-studio':'previz'}[location.hash.slice(1)];
-    const summary=el('studio-credit-summary');summary.hidden=!current;
-    if(current){
-      const spent=data.usage.filter(x=>x.studio===current).reduce((n,x)=>n+(x.charged||0),0);
-      summary.textContent=studios[current]+' · '+(document.documentElement.lang==='en'?'My usage ':'Pemakaian saya ')+fmt(spent);
-    }
-    table('wallet-requests',['Tanggal','Top-up','Status'],data.requests.map(r=>[date(r.at),fmt(r.amount),types[r.status]]));
-    table('wallet-funds',['Tanggal','Transaksi','Jumlah','Catatan'],data.funds.map(r=>[date(r.at),types[r.kind],fmt(r.amount),r.reason]));
-    table('wallet-totals',['Studio','Pemakaian aktual'],Object.entries(studios).map(([s,name])=>[name,fmt(data.usage.filter(x=>x.studio===s).reduce((n,x)=>n+(x.charged||0),0))]));
-    table('wallet-usage',['Tanggal','Studio / job','Status','Ditahan','Biaya pengguna'],data.usage.map(r=>[date(r.at),studios[r.studio]+' · '+r.job,types[r.state]+(r.method?' · '+types[r.method]:''),fmt(['pending','overrun'].includes(r.state)?r.cap:0),r.charged==null?'—':fmt(r.charged)]));
+    // Saldo hanya tampil di header (tombol "Saldo saya" -> Pengelolaan Kredit).
+    // Tidak ada lagi ringkasan pemakaian per-studio di halaman studio maupun
+    // tabel dompet user: UI ini admin saja, bukan dompet pengguna.
+    text('credit-balance-link',(document.documentElement.lang==='en'?'Balance ':'Saldo ')+fmt(data.available));
   }
   function contractFields(){for(const node of el('rate-form').querySelectorAll('[data-contract]'))node.hidden=!sel('rate-form','meter').value;}
 
@@ -183,29 +172,27 @@
     sel('settle-form','lot').onchange=settleFields;sel('settle-form','method').onchange=settleFields;
     el('credits-refresh').onclick=()=>management().catch(e=>text('credit-admin-msg',msg(e)));
   }
-  el('credit-request').oninput=()=>{requestId=null};
-  for(const [id,path] of [['fund-form','fund'],['settle-form','settle'],['lot-form','lot'],['rate-form','rate'],['credit-request','request']]){
+  for(const [id,path] of [['fund-form','fund'],['settle-form','settle'],['lot-form','lot'],['rate-form','rate']]){
     if(!el(id))continue;
     el(id).onsubmit=async e=>{
       e.preventDefault();const f=e.currentTarget,b=f.querySelector('button'),v=fields(f);
-      const target=path==='request'?'wallet-msg':'credit-admin-msg';
+      const target='credit-admin-msg';
       number(v,'amount','principal','fee','block','cap','rupiah','quantity','blockSize');
       if(path==='settle'){
         v.approveOverrun=f.elements.approveOverrun.checked;
         if(!v.lot&&v.method==='invoice'&&!Number.isSafeInteger(v.rupiah)){text(target,'Isi biaya aktual dalam rupiah, termasuk jika Rp0.');return;}
       }
-      if(path==='request')v.id=requestId??=crypto.randomUUID();
       b.disabled=true;
-      try{const res=await api('/api/credits/'+path,{method:'POST',body:v});f.reset();requestId=null;text(target,path==='request'?requestMessage(res):'Transaksi tersimpan.');await wallet();if(admin)await management();}
+      try{const res=await api('/api/credits/'+path,{method:'POST',body:v});f.reset();text(target,'Transaksi tersimpan.');await refreshBalance();if(admin)await management();}
       catch(err){text(target,msg(err));}finally{b.disabled=false;}
     };
   }
   async function view(){
     if(!active)return;
-    await wallet();
+    await refreshBalance();
     if(location.hash==='#credit-admin'&&admin)await management();
   }
-  function refresh(){view().catch(e=>text(location.hash==='#credit-admin'?'credit-admin-msg':'wallet-msg',msg(e)));}
+  function refresh(){view().catch(e=>text('credit-admin-msg',msg(e)));}
   window.addEventListener('hashchange',refresh);
   el('language-switch')?.addEventListener('change',refresh);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});

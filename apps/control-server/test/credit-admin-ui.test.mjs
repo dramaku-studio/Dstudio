@@ -8,24 +8,32 @@ import vm from 'node:vm';
 import {createLocalConsole} from '../server.mjs';
 
 // Port panel Provider & Kredit dari Aragi (head e7a3b729): ui.html Dramasaku
-// tidak pernah punya #video-central form route, #wallet, maupun
-// #credit-admin — padahal admin-keys.js, credits.js, dan provider-cards.mjs
-// mengandalkannya. Akibat di lapangan: keyPoolsLoad() mati di
-// loadVideoControl() (route-id tidak ada) sehingga daftar kunci + Periksa
-// Koneksi tidak pernah tampil, dan Sync Deposit tidak punya form sama sekali
-// (hash #credit-admin jatuh kembali ke Beranda). Tes ini membuktikan
-// panelnya ada, ter-wiring, dan Sync Deposit jalan sampai ke ledger.
+// tidak pernah punya #video-central form route maupun #credit-admin —
+// padahal admin-keys.js, credits.js, dan provider-cards.mjs mengandalkannya.
+// Akibat di lapangan: keyPoolsLoad() mati di loadVideoControl() (route-id
+// tidak ada) sehingga daftar kunci + Periksa Koneksi tidak pernah tampil,
+// dan Sync Deposit tidak punya form sama sekali (hash #credit-admin jatuh
+// kembali ke Beranda). Tes ini membuktikan panelnya ada, ter-wiring, dan
+// Sync Deposit jalan sampai ke ledger.
+// Halaman dompet user (#wallet) SENGAJA tidak ada: UI Dramasaku admin saja,
+// tidak ada user — saldo hanya tampil di header (tombol "Saldo saya" ->
+// Pengelolaan Kredit), tanpa baris pemakaian per-studio di halaman studio.
 const ui=await readFile(new URL('../ui.html',import.meta.url),'utf8');
 const app=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const serverSrc=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
 const creditsSrc=await readFile(new URL('../credits.js',import.meta.url),'utf8');
 
-const REQUIRED_IDS=['wallet','credit-admin','route-form','route-id','route-mode','route-manual','route-enabled','route-auto-approve','route-models','route-limit','route-priority','route-quote','route-credit','route-message','route-reconcile-banner','route-refresh','route-sync','route-add-lot','route-jobs','route-recovery','route-accounts','credit-balance-link','credit-available','credit-held','credit-spent','studio-credit-summary','wallet-prices','wallet-msg','credit-request','wallet-requests','wallet-funds','wallet-totals','wallet-usage','credits-refresh','credit-admin-msg','admin-requests','fund-form','admin-reconcile-banner','admin-usage','settle-form','lot-details','lot-form','admin-lots','rate-form','admin-rates','admin-funds'];
+const REQUIRED_IDS=['credit-admin','route-form','route-id','route-mode','route-manual','route-enabled','route-auto-approve','route-models','route-limit','route-priority','route-quote','route-credit','route-message','route-reconcile-banner','route-refresh','route-sync','route-add-lot','route-jobs','route-recovery','credit-balance-link','credits-refresh','credit-admin-msg','admin-requests','fund-form','admin-reconcile-banner','admin-usage','settle-form','lot-details','lot-form','admin-lots','rate-form','admin-rates','admin-funds'];
 
 test('ui.html: semua elemen panel Provider & Kredit ada',()=>{
  for(const id of REQUIRED_IDS)assert.ok(ui.includes(`id="${id}"`),`#${id} hilang dari ui.html`);
  assert.ok(ui.includes('data-view="credit-admin"'),'tautan nav Pengelolaan Kredit hilang');
- assert.match(app,/'wallet':\['Kredit saya'/);
+ assert.ok(ui.includes('data-go="credit-admin"'),'tombol Saldo saya di header harus membuka Pengelolaan Kredit');
+ assert.ok(ui.includes('<h2>Pengelolaan Kredit</h2>'),'halaman Pengelolaan Kredit harus punya judul');
+ assert.doesNotMatch(ui,/id="wallet"/,'halaman dompet user #wallet harus sudah dihapus');
+ assert.doesNotMatch(ui,/id="studio-credit-summary"/,'ringkasan pemakaian per-studio harus sudah dihapus');
+ assert.doesNotMatch(ui,/id="route-accounts"/,'blok Akun pengguna (endpoint-nya tidak ada di server) harus sudah dihapus');
+ assert.doesNotMatch(app,/'wallet':\[/,'pageMeta tidak boleh lagi punya halaman wallet');
  assert.match(app,/'credit-admin':\['Pengelolaan Kredit'/);
  assert.match(app,/window\.dramasakuCredits\?\.session\(session\)/);
  assert.match(serverSrc,/creditEnabled:!!credits,role:s\?'admin':null,interfaceMode:s\?'admin':null/);
@@ -41,7 +49,8 @@ test('live: session membawa creditEnabled+role admin, Sync Deposit hubmodel masu
  const home=await fetch(origin+'/');
  assert.equal(home.status,200);
  const html=await home.text();
- for(const id of ['credit-admin','wallet','route-form','lot-form'])assert.ok(html.includes(`id="${id}"`),`#${id} tidak ter-serve`);
+ for(const id of ['credit-admin','route-form','lot-form'])assert.ok(html.includes(`id="${id}"`),`#${id} tidak ter-serve`);
+ assert.ok(!html.includes('id="wallet"'),'halaman dompet user tidak boleh ter-serve');
  const session=await (await fetch(origin+'/api/session')).json();
  assert.equal(session.creditEnabled,true);
  assert.equal(session.role,null,'belum login: role null');
@@ -165,7 +174,6 @@ test('credits.js dievaluasi dengan id ui.html asli: session admin menjalankan wa
  assert.equal(typeof sandbox.window.dramasakuCredits.session,'function');
  await assert.doesNotReject(()=>sandbox.window.dramasakuCredits.session({authenticated:true,creditEnabled:true,role:'admin',interfaceMode:'admin'}));
  assert.equal(sandbox.window.dramasakuCredits.enabled,true);
- assert.match(els.get('credit-available').textContent,/Rp/);
+ assert.match(els.get('credit-balance-link').textContent,/Saldo Rp/,'saldo header harus tampil di tombol Saldo saya');
  assert.ok(els.get('admin-lots').children.length>0,'tabel admin-lots tidak terisi');
- assert.ok(els.get('wallet-totals').children.length>0,'tabel wallet-totals tidak terisi');
 });
