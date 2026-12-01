@@ -150,3 +150,14 @@ body.signed-out main{max-width:680px;margin:auto}
 .wf-editor textarea{font:inherit;font-size:13px;color:var(--txt);background:#101014;border:1px solid var(--line);border-radius:8px;padding:12px}.wf-editor td{overflow-wrap:anywhere}#wf-editor>h3{margin-top:8px}
 
 #workflow-app a{color:#f0afb7}
+
+.credit-form,.credit-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:12px;align-items:end;margin-block:16px}
+.credit-form label,.credit-summary strong{display:block}
+.credit-summary strong{font-size:1.5rem;color:#fc7982}
+.credit-form label[hidden],#credit-balance-link[hidden]{display:none!important}
+.credit-form input[type=checkbox]{width:auto}
+.credit-table{overflow-x:auto;margin:.7rem 0 1.2rem}
+.credit-table table{width:100%;border-collapse:collapse}
+.credit-table :is(th,td){padding:.55rem;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#credit-admin summary{cursor:pointer;padding:.8rem 0}
+@media(max-width:900px){.credit-form{grid-template-columns:1fr}}

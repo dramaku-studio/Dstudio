@@ -173,7 +173,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=r.quote)):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
    const s=session(req);
-   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,csrf:s?.csrf??null,offlineOnly:!videoEnabled&&!ttsEnabled});
+   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,creditEnabled:!!credits,role:s?'admin':null,interfaceMode:s?'admin':null,csrf:s?.csrf??null,offlineOnly:!videoEnabled&&!ttsEnabled});
    if(req.method==='POST'&&p==='/api/login'){
      if(publicRequest&&(!password||!await password.configured()))return fail(403,'PUBLIC_PASSWORD_SETUP_REQUIRED');
      const body=await readJson();

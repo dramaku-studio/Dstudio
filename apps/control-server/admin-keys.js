@@ -73,9 +73,9 @@ function keyFormState(){
  for(const option of providers.options){option.disabled=voice&&!['openai'].includes(option.value);option.hidden=option.disabled;}
  if(providers.selectedOptions[0]?.disabled)providers.value=[...providers.options].find(o=>!o.disabled)?.value??providers.value;
  $('pool-advanced').hidden=voice||group==='auto';
- $('pool-provider-field').hidden=group==='auto';
+ const providerField=$('pool-provider-field');if(providerField)providerField.hidden=group==='auto';
  $('pool-save').textContent=voice?(voiceSlots[providers.value]?'Ganti kunci suara':'Simpan kunci suara'):'Tambahkan Kunci';
- $('pool-rule-title').textContent='Aturan untuk kelompok '+$('pool-group').selectedOptions[0].textContent;
+ const ruleTitle=$('pool-rule-title');if(ruleTitle)ruleTitle.textContent='Aturan untuk kelompok '+$('pool-group').selectedOptions[0].textContent;
  const policy=keyPoolData?.pools.find(p=>p.id===group);
  if(policy)$('pool-strategy').value=policy.strategy;
 }

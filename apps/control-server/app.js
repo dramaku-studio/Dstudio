@@ -12,6 +12,7 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
   $('auth').hidden=session.authenticated;document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
   $('savekey').querySelector('button').disabled=!session.authenticated;
   for(const id of ['pool-save','pool-policy-save','pool-check','pool-reload'])$(id).disabled=!session.authenticated;
+  await window.dramasakuCredits?.session(session);
   if(session.authenticated){await Promise.all([refreshDemo(),refreshSlots(),sdLoad(),keyPoolsLoad(),ttsLoad()]);}
 }
 async function refreshDemo(){const d=await api('/api/demo/state');$('stage').textContent=stages[d.step]||d.step;$('shots').textContent=String(d.plan?.shots?.length??'—');
@@ -332,7 +333,7 @@ async function sdOpenDraft(id){try{
  sdText('sd-plan-status',missing?missing+' lampiran telah dihapus. Pilih pengganti dan simpan draf baru.':'Draf dipulihkan lengkap. Periksa referensi sebelum melanjutkan.');
  }catch(e){sdText('sd-plan-status',studioError(e));}}
 function sdInput(){const seed=$('sd-seed').value.trim();return {model:$('sd-model').value,mode:sdMode(),prompt:$('sd-prompt').value,promptLanguage:$('sd-prompt-language').value,ratio:$('sd-ratio').value,resolution:$('sd-resolution').value,duration:Number($('sd-duration').value),generateAudio:$('sd-audio').checked,watermark:$('sd-watermark').checked,draft:$('sd-draft').checked,...(seed===''?{}:{seed:Number(seed)}),assets:sdChosen.map(x=>({...x}))};}
-$('sd-provider').addEventListener('change',async()=>{sdStopPolling();sdPollCount=0;await sdRenderLiveJobs().catch(e=>sdText('sd-live-status',e.message));});
+$('sd-provider')?.addEventListener('change',async()=>{sdStopPolling();sdPollCount=0;await sdRenderLiveJobs().catch(e=>sdText('sd-live-status',e.message));});
 function sdInvalidate(){updatePromptCount('sd-prompt');sdText('sd-plan-status','Pengaturan berubah. Jalankan Uji Mode Lokal atau simpan draf terbaru.');$('sd-request').textContent='';sdText('sd-upload-status',`${sdChosen.length} referensi dipilih.`);}
 for(const control of ['sd-model','sd-mode']){
  $(control).addEventListener('change',()=>{
@@ -468,6 +469,8 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
 
 // CP-011: unified single-UI navigation. No second preview app or server needed.
 const pageMeta={
+ 'wallet':['Kredit saya','Saldo dan pemakaian pribadi di semua studio.'],
+ 'credit-admin':['Pengelolaan Kredit','Konfirmasi dana tim dan cocokkan biaya dengan laporan provider.'],
  'overview':['Beranda','Buat cerita, gambar, video, dan kelola karya dalam satu tempat.'],
  'projects':['Proyek & Cerita','Tulis ide dan siapkan cerita berikutnya.'],
  'storyboard':['Storyboard & Karakter','Susun karakter, adegan, dan arahan visual.'],
