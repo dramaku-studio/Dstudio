@@ -1,8 +1,8 @@
 // Dramasaku satu provider: hanya Hubmodel (+ 'Lainnya' untuk layanan kreatif
 // bila penyedia lain diverifikasi nanti — pola plug-in, lihat
-// docs/DRAMASAKU_RESET_2026-12-01.md). Auto-deteksi format secret OpenAI
-// (sk-proj) / Google (AIza) DIHAPUS 1 Des 2026: format ambigu wajib pilih
-// penerbit key secara eksplisit sebelum disimpan.
+// docs/DRAMASAKU_RESET_2026-12-01.md). Auto-deteksi format secret DIHAPUS
+// 1 Des 2026: format ambigu wajib pilih penerbit key secara eksplisit
+// sebelum disimpan.
 const providers={hubmodel:['video','Hubmodel'],other:['creative','Lainnya']};
 function invalid(code){
  throw Object.assign(new Error(code),{code,status:422});
@@ -13,6 +13,10 @@ export function keyOnboardingInput(input){
  if(keys.some(k=>!['secret','provider','group','label','dailyLimit','priority','enabled'].includes(k)))invalid('KEY_INPUT_INVALID');
  if(keys.some(k=>k!=='provider'&&k!=='secret')){
   if(!input.group||!input.provider)invalid('KEY_INPUT_INVALID');
+  // Jalur lanjutan pun hanya boleh hubmodel/'other' — provider lain ditolak
+  // di sini (bukan cuma di auto-deteksi), supaya tidak ada key provider
+  // lain yang bisa masuk lewat form lanjutan.
+  if(!Object.hasOwn(providers,input.provider))invalid('KEY_INPUT_INVALID');
   return input;
  }
  const secret=input.secret;

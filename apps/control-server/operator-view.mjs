@@ -13,7 +13,7 @@ const publicError=code=>{
  if(typeof code!=='string')return null;
  if(/REFERENCE|ASSET/.test(code)&&/PROVIDER|HOST/.test(code))return 'STUDIO_REFERENCE_INVALID';
  if(/CHANGED/.test(code)&&/KEY/.test(code))return 'STUDIO_SETTINGS_CHANGED';
- if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|SEEDANCE|OPENAI|HUBMODEL|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
+ if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|SEEDANCE|HUBMODEL|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
  return code;
 };
 export function operatorView(secret){

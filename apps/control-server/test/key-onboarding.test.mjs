@@ -15,9 +15,12 @@ test('explicit Hubmodel onboarding selects Video; explicit advanced providers ar
  // Auto-deteksi format sk-proj/AIza DIHAPUS: tanpa provider eksplisit ditolak.
  assert.throws(()=>keyOnboardingInput({secret:'sk-proj-mock-project-secret'}),/KEY_PROVIDER_REQUIRED/);
  assert.throws(()=>keyOnboardingInput({secret:'AIza'+'X'.repeat(35)}),/KEY_PROVIDER_REQUIRED/);
- // Provider openai/google tidak lagi diterima.
+ // Provider openai/google tidak lagi diterima — termasuk jalur lanjutan
+ // (group + provider eksplisit), bukan cuma auto-deteksi.
  assert.throws(()=>keyOnboardingInput({secret,provider:'openai'}),/KEY_INPUT_INVALID/);
  assert.throws(()=>keyOnboardingInput({secret,provider:'google'}),/KEY_INPUT_INVALID/);
+ assert.throws(()=>keyOnboardingInput({secret,group:'creative',provider:'openai'}),/KEY_INPUT_INVALID/);
+ assert.throws(()=>keyOnboardingInput({secret,group:'video',provider:'google'}),/KEY_INPUT_INVALID/);
  for(const input of [null,[],{}, {secret,url:'https://attacker.invalid'}, {secret,provider:'invalid'}, {secret,group:'video'}])assert.throws(()=>keyOnboardingInput(input),/KEY_INPUT_INVALID/);
 });
 for(const scenario of ['ready','rejected','unsupported','unavailable','offline'])test(`key-only HTTP onboarding: ${scenario}; no paid requests`,async()=>{
