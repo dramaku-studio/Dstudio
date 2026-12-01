@@ -1,4 +1,4 @@
-const providers={aiide:['video','AIIDE Video'],volcengine:['video','Volcengine Video'],google:['creative','Google'],openai:['creative','OpenAI'],other:['creative','Lainnya']};
+const providers={'888api':['video','888API'],hubmodel:['video','Hubmodel'],aiide:['video','AIIDE Video'],volcengine:['video','Volcengine Video'],google:['creative','Google'],openai:['creative','OpenAI'],other:['creative','Lainnya']};
 function invalid(code){
  throw Object.assign(new Error(code),{code,status:422});
 }

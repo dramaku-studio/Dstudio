@@ -624,7 +624,7 @@ async function keyPoolsLoad(){
   toggle.addEventListener('click',async()=>{try{await api('/api/key-pools/update',{method:'POST',body:{id:key.id,enabled:!key.enabled}});await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
   const remove=document.createElement('button');remove.className='ghost danger';remove.type='button';remove.textContent='Hapus';
   remove.addEventListener('click',async()=>{if(!confirm(`Hapus kunci "${key.label}"?`))return;try{await api(`/api/key-pools/${key.id}`,{method:'DELETE'});await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
-  if(['aiide','google','openai'].includes(key.provider)){
+  if(['aiide','google','openai','hubmodel'].includes(key.provider)){
    if(key.provider==='aiide'&&key.group==='creative'){const move=document.createElement('button');move.type='button';move.className='ghost';move.textContent='Pindahkan ke Video';move.onclick=async()=>{move.disabled=true;try{await api('/api/key-pools/move-to-video',{method:'POST',body:{keyId:key.id}});await keyPoolsLoad();await sdRenderLiveJobs();$('pool-message').textContent=videoLiveHelp(sdLiveConfiguration);}catch(e){$('pool-message').textContent=e.message;move.disabled=false;}};actions.append(move);}
    const check=document.createElement('button');check.className='ghost';check.type='button';check.textContent='Periksa Koneksi';check.disabled=!key.enabled;
    check.addEventListener('click',async()=>{
@@ -655,9 +655,9 @@ $('keypool-form').addEventListener('submit',async(event)=>{
    $('quick-choice').hidden=false;$('quick-provider').focus();$('pool-message').textContent='Pilih penerbit key lalu klik Tambahkan Kunci. Key masih di perangkat ini.';return;
   }$('pool-message').textContent=saved?'Key sudah tersimpan; status belum dapat dimuat. Klik Muat ulang.':`Gagal menyimpan: ${e.message}`;}finally{submitButton.disabled=false;}
 });
-$('pool-group').addEventListener('change',()=>{$('pool-provider').value='aiide';});
+$('pool-group').addEventListener('change',()=>{$('pool-provider').value=$('pool-group').value==='video'?'hubmodel':'aiide';});
 $('pool-preview-group').addEventListener('change',()=>{
- $('pool-preview-provider').value='aiide';
+ $('pool-preview-provider').value=$('pool-preview-group').value==='video'?'hubmodel':'aiide';
  const policy=keyPoolData?.pools.find(p=>p.id===$('pool-preview-group').value);
  if(policy)$('pool-strategy').value=policy.strategy;
 });

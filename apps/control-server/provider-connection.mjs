@@ -1,6 +1,7 @@
+import {origins,profiles} from '../../packages/providers/src/video-routes.mjs';
 /** Read-only credential verification. No generation endpoints, reservations or paid flags. */
 import {AIIDE_MODELS} from '../../packages/providers/src/aiide-video-plan.mjs';
-const endpoints={aiide:'https://www.aiide.com/v1/models',openai:'https://api.openai.com/v1/models',google:'https://generativelanguage.googleapis.com/v1beta/models'};
+const endpoints={hubmodel:'https://huatianli.cc/v1/models','888api':'https://888api.xin/v1/models',aiide:'https://www.aiide.com/v1/models',openai:'https://api.openai.com/v1/models',google:'https://generativelanguage.googleapis.com/v1beta/models'};
 const fail=(code,status=422)=>Object.assign(new Error(code),{code,status});
 async function boundedJson(response){
  if(!(response.headers.get('content-type')||'').toLowerCase().startsWith('application/json')||!response.body)throw fail('KEY_CHECK_INVALID_RESPONSE',502);
@@ -33,9 +34,9 @@ export function createProviderConnectionTester({keyPools,fetchImpl=fetch,cooldow
    const field=key.provider==='google'?'name':'id';
    if(!Array.isArray(entries)||entries.length>10000||entries.some(m=>typeof m?.[field]!=='string'))throw fail('KEY_CHECK_INVALID_RESPONSE',502);
    const modelIds=[...new Set(entries.map(m=>m[field]))];
-   if(modelIds.some(id=>id.length>160||!/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(id)||id===secret))throw fail('KEY_CHECK_INVALID_RESPONSE',502);
+   if(modelIds.some(id=>id.length>160||(Object.hasOwn(origins,key.provider)?/[\p{C}<>]/u.test(id):!/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(id))||id===secret))throw fail('KEY_CHECK_INVALID_RESPONSE',502);
    const ids=new Set(modelIds);
-   return {...base,state:'connected',catalogReadable:true,modelCount:ids.size,modelIds,matchingVideoModels:key.provider!=='aiide'?[]:AIIDE_MODELS.filter(m=>ids.has(m.id)).map(m=>m.id)};
+   return {...base,state:'connected',catalogReadable:true,modelCount:ids.size,modelIds,matchingVideoModels:(key.provider==='aiide'?AIIDE_MODELS:profiles.filter(m=>m.provider===key.provider)).filter(m=>ids.has(m.id)).map(m=>m.id)};
   }finally{active.delete(keyId);}
  }});
 }

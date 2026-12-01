@@ -12,13 +12,14 @@ export const AIIDE_MODES=Object.freeze([
  {id:'first_last',label:'First & Last Frame'},
  {id:'reference',label:'Multimodal Reference'},
  {id:'edit',label:'Video Edit'},
- {id:'extend',label:'Video Extend — belum didokumentasikan AIIDE',disabled:true}
+ {id:'extend',label:'Video Extend',disabled:true}
 ]);
 const ratios=['16:9','9:16','1:1','4:3','3:4'];
 const entry=(id,label,family,modes,extra={})=>Object.freeze({id,label,family,modes,provider:'aiide',minDuration:3,maxDuration:15,durationStep:1,supportsAutoDuration:false,resolutions:['720p','1080p'],ratioOptions:ratios,maxImages:0,maxVideos:0,maxAudios:0,supportsAudio:false,supportsWatermark:true,supportsSeed:false,supportsDraft:false,...extra});
 export const AIIDE_MODELS=Object.freeze([
  // Exact model IDs and metadata fields from AIIDE Model Plaza examples, 2026-11-09.
- // Keep non-Mini duration/resolution at the documented example until broader limits are verified.
+ // Keep non-Mini 2.0 duration/resolution at the documented example until broader limits are verified.
+ // Seedance 2.5 max 15 detik: AIIDE mendukung long-form untuk 2.5; 15 mengikuti batas maks profil AIIDE lain (Mini/2.0 = 15). Belum diuji berbayar live.
  ...[
   ['dreamina-seedance-2-0-fast-hc','Dreamina Seedance 2.0 Fast'],
   ['dreamina-seedance-2-0-hc','Dreamina Seedance 2.0'],
@@ -27,7 +28,7 @@ export const AIIDE_MODELS=Object.freeze([
   ['doubao-seedance-2-0-mini-260615','Doubao Seedance 2.0 Mini'],
   ['doubao-seedance-2-5-260628','Doubao Seedance 2.5']
  ].map(([id,label])=>entry(id,label,'seedance',['text_to_video','image_to_video','first_last','reference'],{
-  origin:AIIDE_MODEL_ORIGIN,minDuration:id.includes('mini')?4:5,maxDuration:id.includes('mini')?15:5,
+  origin:AIIDE_MODEL_ORIGIN,minDuration:id.includes('mini')?4:5,maxDuration:id.includes('mini')||id.includes('2-5')?15:5,
   resolutions:id.includes('mini')?['480p','720p']:['480p'],maxImages:9,maxVideos:3,maxAudios:3,
   supportsAudio:true,ratioOptions:[...ratios,'21:9'],sources:['464722026e0','9241613m0'],
   documentationUrls:[`https://www.aiide.com/en/pricing/${id}`],
@@ -109,7 +110,9 @@ export function compileAiideRequest(input,resolveAsset=()=>null,{forDispatch=fal
  if(['sora','seedance'].includes(model.family)&&resolved.filter(a=>a.kind==='video').reduce((s,a)=>s+a.durationSeconds,0)>15.01)bad('REFERENCE_VIDEO_TOTAL_DURATION');
  if(forDispatch&&missing.length)bad('AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE');
  const prompt=input.prompt.trim(),byRole=r=>resolved.filter(a=>a.role===r).map(a=>a.url);
- let payload={model:model.id,prompt},path='/v1/video/generations';
+ // Token referensi: @image1/@audio1 (kecil, tanpa spasi), konvensi aggregator Seedance.
+ const providerPrompt=prompt.replace(/(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,(_,kind,n)=>'@'+kind.toLowerCase()+Number(n));
+ let payload={model:model.id,prompt:providerPrompt},path='/v1/video/generations';
  if(model.family==='seedance'){
   const content=resolved.filter(a=>a.role.startsWith('reference_')).map(a=>({type:a.kind+'_url',[a.kind+'_url']:{url:a.url},role:a.role}));
   payload.metadata={...(resolution==='provider_default'?{}:{resolution}),content,generate_audio:input.generateAudio??true,ratio,duration,watermark:input.watermark??false};

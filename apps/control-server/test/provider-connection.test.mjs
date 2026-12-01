@@ -81,3 +81,18 @@ test('local HTTP: automatic key activation, restart validation and no paid POST'
 });
 
 test('catalog model IDs cannot echo credentials or inject markup',async()=>{for(const id of [secret,'<script>alert(1)</script>']){const checker=createProviderConnectionTester({keyPools:pools(),fetchImpl:async()=>Response.json({data:[{id}]})});await assert.rejects(checker.test({keyId:'a'.repeat(24)}),{code:'KEY_CHECK_INVALID_RESPONSE'});}});
+
+test('Periksa Koneksi Hubmodel: GET /v1/models, cocokkan model rute',async()=>{
+ const secretHub='disposable-hubmodel-key-for-local-regression';
+ const poolsHub=()=>({list:async()=>({pools:[{keys:[{id,provider:'hubmodel',enabled:true,group:'video'}]}]}),getForInternalTask:async(keyId,group,provider)=>{assert.equal(keyId,id);assert.equal(group,'video');assert.equal(provider,'hubmodel');return secretHub;}});
+ let calls=0;
+ const tester=createProviderConnectionTester({keyPools:poolsHub(),fetchImpl:async(url,options)=>{
+  calls++;assert.equal(url,'https://huatianli.cc/v1/models');assert.equal(options.method,'GET');assert.equal(options.headers.authorization,`Bearer ${secretHub}`);assert.equal(options.body,undefined);
+  return Response.json({data:[{id:'seedance2.5-S（全参考）'},{id:'Seedance2.5 · 720P（全参考）'},{id:'some-other-model'}],secretEcho:secretHub});
+ }});
+ const result=await tester.test({keyId:id});
+ assert.equal(result.state,'connected');assert.equal(result.modelCount,3);
+ assert.deepEqual(result.matchingVideoModels,['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）']);
+ assert.equal(result.generationCalls,0);assert(!JSON.stringify(result).includes(secretHub));
+ assert.equal(calls,1);
+});

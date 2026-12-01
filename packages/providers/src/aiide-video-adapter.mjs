@@ -1,3 +1,4 @@
+import {feedbackCode,providerProgress,retryDelay} from './video-feedback.mjs';
 /** AIIDE model-specific requests. Transport is injected for offline contract tests.
  * No retries on ambiguous paid POSTs. Secrets never enter return values.
  */
@@ -9,7 +10,7 @@ const statusMap={NOT_START:'queued',SUBMITTED:'queued',QUEUED:'queued',IN_PROGRE
 export class AiideVideoError extends Error {
  constructor(code,status=null){super(code);this.code=code;this.status=status;}
 }
-async function responseJson(response){
+export async function responseJson(response){
  const type=(response.headers?.get('content-type')||'').split(';')[0].trim().toLowerCase();
  if(type!=='application/json')throw new AiideVideoError('AIIDE_RESPONSE_NOT_JSON',response.status);
  const reader=response.body?.getReader?.();if(!reader)throw new AiideVideoError('AIIDE_EMPTY_RESPONSE',response.status);
@@ -39,13 +40,13 @@ export function createAiideVideoAdapter({apiKey,fetchImpl=fetch,networkAllowed=f
    const id=data?.task_id||data?.id||data?.data?.task_id;
    if(r.status>=200&&r.status<300&&taskId.test(id||''))return {providerTaskId:id};
    // Do not repeat paid POST even after HTTP 4xx — provider may have accepted it.
-   throw new AiideVideoError('AIIDE_SUBMISSION_UNKNOWN',r.status);
+   const error=new AiideVideoError('AIIDE_SUBMISSION_UNKNOWN',r.status);error.feedback=feedbackCode(data,r.status);throw error;
   },
   async getStatus(id){
    if(!networkAllowed)throw new AiideVideoError('AIIDE_NETWORK_DISABLED');
    if(!taskId.test(id||''))throw new AiideVideoError('AIIDE_TASK_ID_INVALID');
    let r;try{r=await fetchImpl(statusEndpoint+encodeURIComponent(id),{method:'GET',headers:headers(),redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});}catch{throw new AiideVideoError('AIIDE_POLL_UNAVAILABLE');}
-   if(!r.ok)throw new AiideVideoError('AIIDE_POLL_UNAVAILABLE',r.status);
+   if(!r.ok)throw Object.assign(new AiideVideoError('AIIDE_POLL_UNAVAILABLE',r.status),{retryMs:retryDelay(r.headers)});
    const data=await responseJson(r);
    // AIIDE returns both its outer task status and (for some upstreams) a nested status.
    // Prefer the upstream status when present; otherwise use the documented outer status.
@@ -54,13 +55,14 @@ export function createAiideVideoAdapter({apiKey,fetchImpl=fetch,networkAllowed=f
    if(!state||state==='unknown')throw new AiideVideoError('AIIDE_STATUS_UNRECOGNIZED');
    const nested=data?.data?.data||{};
    if(state==='failed'){
-    const errorCode=nested.error?.code==='InvalidParameter'?'AIIDE_INVALID_PARAMETER':'AIIDE_PROVIDER_FAILED';
+    const reason=feedbackCode(data);const errorCode=reason==='VIDEO_PROVIDER_FAILED'?'AIIDE_PROVIDER_FAILED':reason;
     return {state,errorCode,videoUrl:null};
    }
    // AIIDE's documented response puts video_url inside data.data, while some
    // channels may use data.result_url; never expose signed URLs in API responses.
    const url=nested.content?.video_url||nested.output?.video_url||nested.result?.video_url||nested.result?.download_url||nested.result?.url||nested.metadata?.video_url||nested.metadata?.download_url||nested.metadata?.url||nested.video_url||nested.download_url||nested.url||data?.data?.result_url||data?.data?.video_url||data?.data?.download_url||data?.result_url||data?.video_url||null;
-   return {state,videoUrl:typeof url==='string'?url:null};
+   const progress=providerProgress(nested.progress??data?.data?.progress??data?.progress);
+   return {state,...(progress!==null?{progress}:{}),videoUrl:typeof url==='string'?url:null};
   }
  });
 }
