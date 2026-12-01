@@ -48,10 +48,10 @@ test('shortInfo: /api/video/catalog membawa shortInfo tiap model',async t=>{
   assert.equal(m.shortInfo,expected[m.id],m.id);
   assert.doesNotMatch(m.shortInfo,/hubmodel|888api|aiide/i);
  }
- // Elemen penampung di Buat Video: app.js menulis baris shortInfo ke sini
- // (hanya tampil bila >=2 model aktif).
+ // Elemen penampung di Buat Video: satu kartu premium model yang dipilih
+ // (judul + harga 30 dtk + dukungan), bukan daftar semua model.
  const ui=await readFile(new URL('../ui.html',import.meta.url),'utf8');
- assert.match(ui,/<div id="sd-model-info" class="hint" hidden><\/div>/);
+ assert.match(ui,/<div id="sd-model-info" class="model-card" hidden><\/div>/);
  assert.ok(ui.indexOf('id="sd-model-info"')>ui.indexOf('id="sd-model"'));
  const server=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
  assert.match(server,/shortInfo:modelShortInfo\(\{id:'dramasaku-seedance-2\.5'\}\)/);

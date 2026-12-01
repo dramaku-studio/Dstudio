@@ -39,6 +39,39 @@ function sdCurrent(){
  return {...variant,id:model.id,label:model.label,resolutions:model.resolutions};
 }
 function sdFormatSignature(status){return JSON.stringify([status?.availableModels,status?.automaticFormat]);}
+// Kartu model premium: HANYA model yang dipilih yang tampil, satu kartu
+// ringkas (judul + harga 30 dtk + dukungan), bukan daftar semua model yang
+// menumpuk. shortInfo server berformat "Judul — segmen · segmen · ..." atau,
+// untuk model Otomatis, "Otomatis — kalimat penjelasan." Parser ini hanya
+// memecah tampilan — data harga/dukungan tetap dari server, tidak diubah.
+function sdParseModelInfo(text){
+ if(typeof text!=='string'||!text.includes(' — '))return null;
+ const [title,...restParts]=text.split(' — ');
+ const rest=restParts.join(' — ');
+ const segments=rest.split(' · ').map(s=>s.trim()).filter(Boolean);
+ if(!title.trim()||!segments.length)return null;
+ let price=null;const support=[];let note=null;
+ for(const seg of segments){
+  if(/^30 dtk ≈ /.test(seg))price=seg;
+  else if(/^(¥|flat ¥)/.test(seg))continue; // tarif/dtk sudah terwakili harga 30 dtk
+  else if(/^(720p|1080p)/.test(seg)||/^\d+–\d+ detik/.test(seg)||seg==='durasi mengikuti sumber'||/^rasio /.test(seg)||/^ref /.test(seg))support.push(seg);
+  else note=note?note+' · '+seg:seg;
+ }
+ return {title:title.trim(),price,support:support.join(' · '),note};
+}
+function sdRenderModelCard(model){
+ let infoEl=null;try{infoEl=$('sd-model-info');}catch{infoEl=null;}
+ if(!infoEl)return;
+ const parsed=model?.shortInfo?sdParseModelInfo(model.shortInfo):null;
+ if(!parsed){infoEl.replaceChildren();infoEl.hidden=true;return;}
+ const head=document.createElement('div');head.className='model-card-head';
+ const title=document.createElement('strong');title.className='model-card-title';title.textContent=parsed.title;head.append(title);
+ if(parsed.price){const price=document.createElement('span');price.className='model-card-price';price.textContent=parsed.price;head.append(price);}
+ const body=document.createElement('p');body.className='model-card-support';body.textContent=parsed.support||parsed.note||'';
+ const kids=[head,body];
+ if(parsed.support&&parsed.note){const note=document.createElement('p');note.className='model-card-note';note.textContent=parsed.note;kids.push(note);}
+ infoEl.replaceChildren(...kids);infoEl.hidden=false;
+}
 function sdSyncFormats(data){
  if(!sdCatalog)return;
  const oldModel=$('sd-model').value,oldResolution=$('sd-resolution').value;
@@ -49,16 +82,8 @@ function sdSyncFormats(data){
  const choices=offered.map(m=>({...m,label:m.label+' · '+m.resolutions.map(r=>r==='provider_default'?videoText('Otomatis','Auto'):r).join(' / '),disabled:active.size>0&&!active.has(m.id)}));
  if(!choices.length)choices.push({id:'',label:videoText('Belum ada model aktif','No active model'),disabled:true});
  sdOptions('sd-model',choices,oldModel);
- // Routing per-key: info singkat perbedaan antar model aktif — satu baris
- // per model (dari shortInfo yang dihitung server, tanpa nama provider).
- // Hanya bila mode managed dan model aktif lebih dari 1. Elemen info
- // bersifat opsional — jangan biarkan lookup-nya menggagalkan sinkronisasi.
- let infoEl=null;try{infoEl=$('sd-model-info');}catch{infoEl=null;}
- if(infoEl){
-  const lines=data.managed?choices.filter(c=>c.id&&!c.disabled&&c.shortInfo).map(c=>c.shortInfo):[];
-  infoEl.replaceChildren(...lines.map(t=>{const d=document.createElement('div');d.textContent=t;return d;}));
-  infoEl.hidden=lines.length<2;
- }
+ // Kartu model: hanya model yang sedang dipilih yang tampil (satu kartu).
+ sdRenderModelCard(sdCatalog.models.find(m=>m.id===$('sd-model').value));
  if(choices.every(m=>m.disabled)){
   for(const id of ['sd-ratio','sd-resolution','sd-mode'])$(id).replaceChildren();
   $('sd-duration').disabled=true;
@@ -69,6 +94,7 @@ function sdSyncFormats(data){
 }
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){const model=sdCurrent();if(!model)return;
+ sdRenderModelCard(sdCatalog?.models.find(m=>m.id===model.id));
  $('sd-prompt').maxLength=model.promptMaxChars??(model.family==='external'?15000:20000);updatePromptCount('sd-prompt');
  sdOptions('sd-mode',sdCatalog.modes.map(m=>({...m,disabled:!model.modes.includes(m.id)})),sdMode());
  const mode=sdMode();

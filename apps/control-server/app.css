@@ -83,6 +83,12 @@
 #video-studio .simple-note,#video-studio .simple-operator-message{font-size:11px;color:#a5a5af;line-height:1.5;min-height:0;margin:3px 0}
 #video-studio .simple-video-generate{display:block!important;width:100%;min-height:48px;font-size:14px;margin-top:10px;background:#ef1f31;color:#fff;border-color:#ef1f31}
 #video-studio .simple-video-generate:disabled{opacity:.55;cursor:not-allowed}
+#video-studio .model-card{background:linear-gradient(135deg,#221619,#151215);border:1px solid #4a2b30;border-left:3px solid #fc7982;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;margin:2px 0 4px}
+#video-studio .model-card-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+#video-studio .model-card-title{font-size:13px;font-weight:800;letter-spacing:.2px;color:#fafafa}
+#video-studio .model-card-price{font-size:11px;font-weight:800;color:#fc7982;background:rgba(252,121,130,.12);border:1px solid rgba(252,121,130,.35);border-radius:999px;padding:4px 10px;white-space:nowrap}
+#video-studio .model-card-support{font-size:11.5px;line-height:1.6;color:#c9c9cf;margin:0}
+#video-studio .model-card-note{font-size:11px;line-height:1.5;color:#8e8e96;margin:0}
 #video-studio .simple-video-output{background:#111115;border:1px solid #33333a;border-radius:14px;min-width:0;display:flex;flex-direction:column;padding:18px;gap:13px}
 #video-studio .simple-preview-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 #video-studio .simple-preview-head h3{margin:0;font-size:15px}
