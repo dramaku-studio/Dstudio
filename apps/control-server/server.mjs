@@ -152,7 +152,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  }));
  demo??=createOfflineDemo({getCreativeInput:async()=>(await workspace.read())?.workspace?.input});
  const workflowOperations=new Set();
- const sessions=new Map(),failed=new Map();const originSet=new Set([`http://127.0.0.1:${port}`,`http://localhost:${port}`,`http://[::1]:${port}`]);
+ const sessions=new Map(),failed=new Map();const originSet=new Set([`http://127.0.0.1:${port}`,`http://localhost:${port}`,`http://[::1]:${port}`,external?.origin].filter(Boolean));
  const denyKey=(a,b)=>{const h1=createHash('sha256').update(String(a)).digest(),h2=createHash('sha256').update(String(b)).digest();return !timingSafeEqual(h1,h2);};
  function session(req){const cookie=req.headers.cookie||'';const m=/(?:^|;\s*)ds_session=([a-f0-9]{64})(?:;|$)/.exec(cookie);if(!m)return null;const s=sessions.get(m[1]);if(!s)return null;if(s.expires<Date.now()){sessions.delete(m[1]);return null;}return s;}
  const security={ 'cache-control':'no-store, max-age=0','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','permissions-policy':'camera=(), microphone=(), geolocation=()', 'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
@@ -163,7 +163,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    const u=new URL(req.url,'http://localhost');const p=u.pathname;
    const hostHeader=req.headers.host??'';const publicRequest=external&&hostHeader===external.host;if(!publicRequest&&!originSet.has(`http://${hostHeader}`))return fail(403,'HOST_DENIED');
    if(req.method!=='GET'&&req.method!=='HEAD'){
-     if(!req.headers.origin||!originSet.has(req.headers.origin)||!['same-origin','none',undefined].includes(req.headers['sec-fetch-site']))return fail(403,'ORIGIN_DENIED');
+     if(!req.headers.origin||!originSet.has(req.headers.origin)||(publicRequest?req.headers.origin!==external.origin:req.headers.origin===external?.origin)||!['same-origin','none',undefined].includes(req.headers['sec-fetch-site']))return fail(403,'ORIGIN_DENIED');
    }
    // Pengiriman referensi publik: hanya lewat host public origin, hanya
    // URL bertanda tangan (1 jam) yang lolos authorize().
@@ -196,6 +196,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    const s=session(req);
    if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,csrf:s?.csrf??null,offlineOnly:!aiideAutoActivate&&!aiideVideoEnabled&&!liveEnabled&&!ttsEnabled});
    if(req.method==='POST'&&p==='/api/login'){
+     if(publicRequest&&(!password||!await password.configured()))return fail(403,'PUBLIC_PASSWORD_SETUP_REQUIRED');
      const body=await readJson();
      return await edit(async()=>{
      const a=failed.get('local')??{count:0,until:0};if(a.count>=5&&a.until>Date.now())return fail(429,'RATE_LIMITED');
@@ -203,7 +204,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
        failed.set('local',{count:a.count+1,until:Date.now()+5*60_000});return fail(401,'INVALID_CREDENTIALS');
      }
      failed.delete('local');const sid=randomBytes(32).toString('hex');const csrf=randomBytes(24).toString('hex');sessions.set(sid,{csrf,expires:Date.now()+60*60*1000});
-     return send(200,{authenticated:true,csrf},{'set-cookie':`ds_session=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600`});
+     return send(200,{authenticated:true,csrf},{'set-cookie':`ds_session=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600${publicRequest?'; Secure':''}`});
      });
    }
    if(!s)return fail(401,'AUTH_REQUIRED');
@@ -229,7 +230,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      });
    }
    if(req.method==='POST'&&p==='/api/logout'){
-     const m=/(?:^|;\s*)ds_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'');if(m)sessions.delete(m[1]);return send(200,{ok:true},{'set-cookie':'ds_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'});
+     const m=/(?:^|;\s*)ds_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'');if(m)sessions.delete(m[1]);return send(200,{ok:true},{'set-cookie':`ds_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${publicRequest?'; Secure':''}`});
    }
    // Fondasi routing per-key + ledger. Dramasaku satu operator: pemilik
    // saldo selalu 'local-admin' (tidak ada akun pengguna terpisah).
