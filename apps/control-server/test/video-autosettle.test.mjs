@@ -111,6 +111,12 @@ test('auto-settle: sukses + MP4 terverifikasi -> settle measured, sisa hold dile
   assert.equal(Math.round(job.mediaDuration),2);
   assert.equal(job.needsSettlement,false);
   assert.equal(job.settleError,null);
+  // Hasil kembali ke Dramasaku sebagai aset: MP4 terunduh diarsipkan ke
+  // pustaka video (assetId) sehingga muncul di studio/film, bukan hanya
+  // berkas di folder job.
+  assert.ok(job.assetId);
+  const assets=(await h.call('/api/seedance/assets')).data.assets;
+  assert.ok(assets.some(a=>a.id===job.assetId));
   const me=(await h.call('/api/credits/me')).data;
   assert.equal(me.held,0);
   assert.equal(me.spent,1919);

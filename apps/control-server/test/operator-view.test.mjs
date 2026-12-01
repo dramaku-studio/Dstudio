@@ -57,7 +57,7 @@ test('operatorView: shortInfo per model aktif — harga + durasi + ref, tanpa na
  const view=operatorView('test-secret-only');
  const s=profiles.find((m)=>m.id==='seedance2.5-S（全参考）');
  const out=view.serialize(s);
- assert.equal(out.shortInfo,'Full Reference S 720p — ¥0,35/dtk, 5–30 detik, ref 30/10/10');
+ assert.equal(out.shortInfo,'Full Reference S 720p — ¥0,35/dtk · 30 dtk ≈ Rp28.791 · 720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio · referensi penuh, termurah per detik');
  assert.match(out.label,/^Video \d{2}$/);
  assert.equal(out.provider,undefined);
  assert.ok(out.id.startsWith('format-')&&out.id!==s.id);

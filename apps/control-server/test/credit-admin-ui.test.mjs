@@ -23,13 +23,17 @@ const app=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const serverSrc=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
 const creditsSrc=await readFile(new URL('../credits.js',import.meta.url),'utf8');
 
-const REQUIRED_IDS=['credit-admin','route-form','route-id','route-mode','route-manual','route-enabled','route-auto-approve','route-models','route-limit','route-priority','route-quote','route-credit','route-message','route-reconcile-banner','route-refresh','route-sync','route-add-lot','route-jobs','route-recovery','credit-balance-link','credits-refresh','credit-admin-msg','admin-requests','fund-form','admin-reconcile-banner','admin-usage','settle-form','lot-details','lot-form','admin-lots','rate-form','admin-rates','admin-funds'];
+const REQUIRED_IDS=['credit-admin','credit-admin-balance','route-form','route-id','route-mode','route-manual','route-enabled','route-auto-approve','route-models','route-limit','route-priority','route-quote','route-credit','route-message','route-reconcile-banner','route-refresh','route-sync','route-add-lot','route-jobs','route-recovery','credit-balance-link','credits-refresh','credit-admin-msg','admin-requests','fund-form','admin-reconcile-banner','admin-usage','settle-form','lot-details','lot-form','admin-lots','rate-form','admin-rates','admin-funds'];
 
 test('ui.html: semua elemen panel Provider & Kredit ada',()=>{
  for(const id of REQUIRED_IDS)assert.ok(ui.includes(`id="${id}"`),`#${id} hilang dari ui.html`);
  assert.ok(ui.includes('data-view="credit-admin"'),'tautan nav Pengelolaan Kredit hilang');
  assert.ok(ui.includes('data-go="credit-admin"'),'tombol Saldo saya di header harus membuka Pengelolaan Kredit');
  assert.ok(ui.includes('<h2>Pengelolaan Kredit</h2>'),'halaman Pengelolaan Kredit harus punya judul');
+ assert.ok(ui.includes('Saldo admin dalam rupiah'),'hint saldo harus menyebut admin, bukan pengguna');
+ assert.doesNotMatch(ui,/Saldo pengguna/,'tidak ada lagi bahasa dompet pengguna di Pengelolaan Kredit');
+ assert.match(creditsSrc,/api\/credits\/me/,'management() harus membaca saldo aktif untuk baris saldo');
+ assert.match(creditsSrc,/credit-admin-balance/,'baris saldo aktif harus ditulis ke #credit-admin-balance');
  assert.doesNotMatch(ui,/id="wallet"/,'halaman dompet user #wallet harus sudah dihapus');
  assert.doesNotMatch(ui,/id="studio-credit-summary"/,'ringkasan pemakaian per-studio harus sudah dihapus');
  assert.doesNotMatch(ui,/id="route-accounts"/,'blok Akun pengguna (endpoint-nya tidak ada di server) harus sudah dihapus');
@@ -176,4 +180,7 @@ test('credits.js dievaluasi dengan id ui.html asli: session admin menjalankan wa
  assert.equal(sandbox.window.dramasakuCredits.enabled,true);
  assert.match(els.get('credit-balance-link').textContent,/Saldo Rp/,'saldo header harus tampil di tombol Saldo saya');
  assert.ok(els.get('admin-lots').children.length>0,'tabel admin-lots tidak terisi');
+ // Saldo aktif (Sync Deposit + pemakaian) tampil di Pengelolaan Kredit,
+ // sama dengan yang tampil otomatis di header.
+ assert.equal(els.get('credit-admin-balance').textContent,'Saldo tersedia Rp82.260 · Dana ditahan Rp0 · Terpakai Rp0');
 });

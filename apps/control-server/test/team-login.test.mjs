@@ -50,3 +50,24 @@ test('team password rotation, restart, session revocation and provider routing',
  for(const token of ['654321',options.adminToken])assert.equal((await request('login',{token})).status,401);
  await login(next);
 });
+
+test('logout: tombol Keluar mengakhiri sesi, cookie lama ditolak sesudahnya', async t=>{
+ const root=await mkdtemp(join(tmpdir(),'local-logout-'));
+ const port=34000+Math.floor(Math.random()*14000),origin='http://127.0.0.1:'+port;
+ const app=createLocalConsole({port,teamLogin:true,adminToken:'unrelated-private-operator-token',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault')});
+ t.after(async()=>{if(app.server.listening)await new Promise(r=>app.server.close(r));await rm(root,{recursive:true,force:true});});
+ await app.listen();
+ const request=(path,body,session={})=>fetch(origin+'/api/'+path,{method:body?'POST':'GET',headers:{origin,'content-type':'application/json',...session},body:body?JSON.stringify(body):undefined});
+ const loginRes=await request('login',{token:'654321'});
+ assert.equal(loginRes.status,200);
+ const session={cookie:loginRes.headers.get('set-cookie').split(';')[0],'x-dramasaku-csrf':(await loginRes.json()).csrf};
+ assert.equal((await request('production',null,session)).status,200);
+ // Handler tombol Keluar (internal.js): POST /api/logout lalu reload.
+ assert.equal((await request('logout',{},session)).status,200);
+ assert.equal((await request('production',null,session)).status,401);
+ assert.equal((await request('session',null,session)).status,200);
+ assert.equal((await (await request('session',null,session)).json()).authenticated,false);
+ // Login ulang dengan password yang sama tetap bisa.
+ const again=await request('login',{token:'654321'});
+ assert.equal(again.status,200);
+});

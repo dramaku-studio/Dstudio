@@ -24,6 +24,7 @@ import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {openCredits} from './credit-ledger.mjs';
 import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
 import {videoCatalog} from '../../packages/providers/src/video-plan.mjs';
+import {modelShortInfo} from './operator-view.mjs';
 import {testVideoLocally} from './video-local-test.mjs';
 import {createProductionStore} from './production.mjs';
 import {createProjectPackages} from './project-package.mjs';
@@ -103,6 +104,11 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  let edits=Promise.resolve();const edit=fn=>{const p=edits.then(fn);edits=p.catch(()=>{});return p;};
  const currentProject=async()=>(await workspace.read())?.projectId||null;
  const inspectInput=async input=>{for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
+ // Katalog video + shortInfo per model (dukungan + harga, Bahasa Indonesia)
+ // untuk dropdown Buat Video. shortInfo dihitung server dari profil +
+ // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
+ // mendapat shortInfo (UI menyembunyikan baris info bila <2 model aktif).
+ const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.map(m=>{const s=modelShortInfo(m);return s?{...m,shortInfo:s}:m;})};};
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
@@ -114,7 +120,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     const models=videoCatalog().models;
     const variants=routes.map((r,i)=>models.find(m=>m.id===routedModelId(r.id)&&ids[i].includes(m.id))).filter(Boolean);
     const automaticFormat=variants.length?{...variants[0],id:'dramasaku-seedance-2.5',label:'Seedance 2.5 · Admin routing',
-      resolutions:[...new Set(variants.flatMap(m=>m.resolutions))],variants}:null;
+      resolutions:[...new Set(variants.flatMap(m=>m.resolutions))],variants,shortInfo:modelShortInfo({id:'dramasaku-seedance-2.5'})}:null;
     if(automaticFormat)availableModels.push(automaticFormat.id);
     return {...data,...visibility,availableModels,automaticFormat,activeProvider:routes[0]?.id??policy.manual,enabled:Boolean(videoEnabled&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,maxDaily:null,serverPolling:true};
  }
@@ -355,7 +361,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      const imported=await edit(()=>workspace.importPortable(input.project,{replace:input.replace===true,expectedCurrentInputHash:input.expectedCurrentInputHash??null}));return send(200,{workspace:imported});
    }
    if(req.method==='GET'&&p==='/api/image/status')return send(200,{liveAvailable:false,configured:false,reason:'IMAGE_PROVIDER_ADAPTER_NOT_CONNECTED',paidCalls:false});
-   if(req.method==='GET'&&p==='/api/seedance/catalog')return send(200,videoCatalog());
+   if(req.method==='GET'&&p==='/api/seedance/catalog')return send(200,catalogWithShortInfo());
    if(req.method==='GET'&&p==='/api/tts/status'){const state=await tts.list(),projectId=await currentProject();state.jobs=state.jobs.filter(j=>!j.projectId||j.projectId===projectId);return send(200,state);}
    if(req.method==='POST'&&p==='/api/tts/preview')return send(200,tts.preview(await readJson(16000)));
    if(req.method==='POST'&&p==='/api/tts/draft')return send(201,{job:await tts.draft(await readJson(16000),{projectId:await currentProject()})});
@@ -367,7 +373,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='POST'&&/^\/api\/tts\/jobs\/[a-f0-9]{24}\/attach$/.test(p)){
      const audio=await tts.audio(p.split('/')[4]);const asset=await seedance.addAsset(audio.bytes,'dramasaku-voiceover.mp3',{projectId:await currentProject()});return send(201,{asset});
    }
-   if(req.method==='GET'&&p==='/api/video/catalog')return send(200,videoCatalog());
+   if(req.method==='GET'&&p==='/api/video/catalog')return send(200,catalogWithShortInfo());
    if(req.method==='POST'&&p==='/api/video/preview'){const input=await inspectInput(await readJson(100000));if(managedVideo){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{...plan,quote:videoEngine.control().routes.find(r=>r.id===plan.provider)?.quote});}return send(200,compileVideo(input,id=>seedance.resolveAsset(id)));}
    if(req.method==='POST'&&p==='/api/video/test'){const input=await readJson(100000);if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
    if(req.method==='GET'&&p==='/api/video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>!j.projectId||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider==='hubmodel'),legacyJobs:jobs.filter(j=>j.provider!=='hubmodel')});}

@@ -70,6 +70,7 @@ Rani berjalan menjauh.</textarea>
   <div class="simple-video-compose">
     <h2>Pengaturan video</h2><p class="hint simple-intro">Ceritakan videomu dan pilih model.</p>
     <label for="sd-model">Model video</label><select disabled id="sd-model"></select>
+    <div id="sd-model-info" class="hint" hidden></div>
     <label for="sd-prompt">Prompt video</label><textarea id="sd-prompt" maxlength="4000" rows="6" placeholder="Ceritakan adegan, karakter, aksi, dan gerakan kamera..."></textarea>
 <div class="prompt-tools"><small id="sd-prompt-count">0 / 4000</small><button class="ghost" type="button" data-expand-prompt="sd-prompt" aria-controls="sd-prompt" aria-expanded="false">Perluas prompt</button></div>
     <div class="simple-mode-row"><label for="sd-mode">Mode</label><select disabled id="sd-mode"></select></div>
@@ -188,7 +189,8 @@ Rani berjalan menjauh.</textarea>
 </section>
 <section class="panel view-section" id="credit-admin">
 <div class="sectiontitle"><div><p class="eyebrow">DRAMASAKU STUDIO</p><h2>Pengelolaan Kredit</h2><p class="hint">Konfirmasi dana tim dan cocokkan biaya dengan laporan provider.</p></div></div>
-<p class="hint">Saldo pengguna dalam rupiah. Biaya transfer ditanggung admin.</p>
+<p class="hint">Saldo admin dalam rupiah. Biaya transfer ditanggung admin.</p>
+<p class="hint" id="credit-admin-balance" role="status"></p>
 <button id="credits-refresh" class="ghost" type="button">Muat ulang transaksi</button><p id="credit-admin-msg" role="status"></p>
 <div class="panel-inner"><h3>Permintaan top-up</h3><div id="admin-requests"></div>
 <form id="fund-form" class="credit-form"><label>Penerima<select required name="owner"></select></label>

@@ -117,7 +117,10 @@
   }
   async function management(){
     if(!active||!admin)return;
-    const [d,lotsRes,videoControl]=await Promise.all([api('/api/credits/admin'),api('/api/credits/lots').catch(()=>null),api('/api/video-control').catch(()=>null)]);
+    const [d,lotsRes,videoControl,me]=await Promise.all([api('/api/credits/admin'),api('/api/credits/lots').catch(()=>null),api('/api/video-control').catch(()=>null),api('/api/credits/me').catch(()=>null)]);
+    // Saldo aktif di halaman ini (sama dengan yang tampil otomatis di
+    // header): tercatat dari Sync Deposit + pemakaian yang sudah settle.
+    if(me)text('credit-admin-balance','Saldo tersedia '+fmt(me.available)+' · Dana ditahan '+fmt(me.held)+' · Terpakai '+fmt(me.spent));
     // Router B Fase 1 (B2): banner "butuh rekonsiliasi" di atas tabel pemakaian.
     // Aksi tetap di #route-recovery (Kunci API → Provider & Kredit); banner ini
     // hanya mengantar ke sana — bukan verifikasi biaya.
