@@ -93,6 +93,24 @@ export const routeNames = {
 export function videoError(code, status = 422) {
   return Object.assign(new Error(code), { code, status });
 }
+// Pengalih bentuk payload referensi video (tes kontrol legacy).
+// Urutan: options.payloadShape eksplisit dulu, lalu env var
+// DRAMASAKU_PAYLOAD_SHAPE, lalu default "content". Nilai env yang tidak
+// dikenal DITOLAK dengan pesan jelas (bukan fallback diam-diam) supaya
+// salah ketik tidak mengirim bentuk yang tidak diinginkan. Karena semua
+// pemanggil compileVideo (preview, dispatch, workflow) memakai resolver
+// yang sama, requestHash preview dan dispatch selalu konsisten.
+export function resolveVideoPayloadShape(options = {}) {
+  const raw =
+    options.payloadShape ??
+    (typeof process !== "undefined" ? process.env?.DRAMASAKU_PAYLOAD_SHAPE : undefined);
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : raw;
+  if (value === undefined || value === "") return "content";
+  if (value === "content" || value === "legacy") return value;
+  throw new Error(
+    `DRAMASAKU_PAYLOAD_SHAPE tidak valid: ${JSON.stringify(raw)} — harus "content" atau "legacy"`,
+  );
+}
 export function compileVideo(input, resolveAsset, options = {}) {
   const model = profiles.find((m) => m.id === input?.model);
   if (String(input?.prompt ?? "").includes("[missing-reference:"))
@@ -188,7 +206,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
   // "legacy" mengembalikan persis bentuk Tes 02 v2 (image_refs/audio_refs
   // array URL polos) untuk rollback tanpa deploy ulang.
   const payloadShape =
-    model.provider === "hubmodel" ? (options.payloadShape ?? "content") : "legacy";
+    model.provider === "hubmodel" ? resolveVideoPayloadShape(options) : "legacy";
   if (model.provider === "hubmodel" && payloadShape === "content") {
     const contentKinds = {
       images: ["image_url", "reference_image"],
