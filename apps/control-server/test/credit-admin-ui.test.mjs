@@ -184,3 +184,75 @@ test('credits.js dievaluasi dengan id ui.html asli: session admin menjalankan wa
  // sama dengan yang tampil otomatis di header.
  assert.equal(els.get('credit-admin-balance').textContent,'Saldo tersedia Rp82.260 · Dana ditahan Rp0 · Terpakai Rp0');
 });
+
+// Regresi TDZ "Cannot access 'lots' before initialization" (2 Des 2026,
+// PC Mas 16:14 WIB): management() di credits.js memakai `lots` di blok
+// Router B Fase 2 (aksi 'acc' dari strip Tugas admin, tombol "4 · ACC")
+// SEBELUM `const lots = lotsRes?.lots || null;` dideklarasikan —
+// ReferenceError itu mematikan management() sehingga tabel lot/dana/
+// permintaan tidak ter-render dan pesannya muncul di #credit-admin-msg
+// (saldo di atas sempat tampil karena di-set sebelum blok itu). Tes ini
+// menyetel aksi kartu provider 'acc' lalu menjalankan session admin:
+// harus selesai tanpa error, fund-form terisi, dan tabel lot ter-render.
+test("regresi TDZ lots: aksi ACC kartu provider tidak boleh mati sebelum deklarasi lots", async () => {
+  __selectCache.clear();
+  const ids = [...ui.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
+  const els = new Map(ids.map((id) => [id, makeEl(id)]));
+  const winListeners = {};
+  const windowStub = {
+    addEventListener(t, fn) { if (!winListeners[t]) winListeners[t] = []; winListeners[t].push(fn); },
+    location: { hash: "#credit-admin" },
+    scrollTo() {},
+    dramasakuProviderCardAction: { task: "acc", provider: "hubmodel" },
+  };
+  const documentStub = {
+    title: "", hidden: false,
+    getElementById(id) { return els.get(id) ?? null; },
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    createElement(tag) {
+      const el = makeEl(tag);
+      el.createTHead = () => ({ insertRow: () => rowStub() });
+      el.createTBody = () => ({ insertRow: () => rowStub() });
+      el.insertRow = () => rowStub();
+      el.insertCell = () => makeEl("cell");
+      return el;
+    },
+    body: { append() {}, classList: makeClassList() },
+    documentElement: { lang: "id" },
+    addEventListener() {},
+  };
+  class NodeStub {}
+  function OptionStub(label, value) { this.textContent = label; this.value = value; }
+  const sandbox = {
+    window: windowStub, document: documentStub, location: windowStub.location,
+    console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
+    URL, Node: NodeStub, Option: OptionStub, confirm: () => true,
+    MutationObserver: class { constructor() {} observe() {} disconnect() {} },
+    FormData: class { constructor() { this.map = new Map(); } },
+    crypto: { randomUUID: () => "00000000-0000-0000-0000-000000000000" },
+    api: async (path) => {
+      if (path === "/api/credits/me") return { available: 82260, held: 0, spent: 0, usage: [], requests: [], funds: [] };
+      if (path === "/api/credits/prices") return null;
+      if (path === "/api/credits/admin") return {
+        requests: [{ id: "req1", owner: "local-admin", amount: 5000, status: "requested" }],
+        usage: [], lots: [{ id: "lot1", reference: "TES-1", unit: "CNY", units: 30000000, principal: 82260, fee: 0, provider: "hubmodel" }],
+        funds: [], rates: [], users: [{ id: "local-admin", label: "Admin" }],
+      };
+      if (path === "/api/credits/lots") return { lots: [{ id: "lot1", reference: "TES-1", unit: "CNY", units: 30000000, principal: 82260, fee: 0, remainingCny: 30, remainingRp: 82260, rate: 2742000, provider: "hubmodel" }] };
+      if (path === "/api/video-control") return { routes: [{ id: "hubmodel", label: "Hubmodel", enabled: true, contractReady: true }], mode: "manual", manual: "hubmodel", unknown: [], jobs: [], accounts: [] };
+      throw Error("api tak terduga: " + path);
+    },
+  };
+  sandbox.globalThis = sandbox;
+  assert.doesNotThrow(() => vm.runInNewContext(creditsSrc, sandbox));
+  await assert.doesNotReject(
+    () => sandbox.window.dramasakuCredits.session({ authenticated: true, creditEnabled: true, role: "admin", interfaceMode: "admin" }),
+    "management() tidak boleh throw saat aksi kartu provider 'acc' aktif — TDZ lots?",
+  );
+  // Aksi ACC mengisi fund-form dari permintaan + lot yang menutupi nominalnya.
+  assert.equal(selectFor("lot").value, "lot1", "fund-form harus terisi lot yang menutupi permintaan ACC");
+  assert.equal(selectFor("related").value, "req1", "fund-form harus terisi ID permintaan ACC");
+  assert.ok(els.get("admin-lots").children.length > 0, "tabel admin-lots tidak terisi setelah aksi ACC");
+  assert.equal(windowStub.dramasakuProviderCardAction, null, "aksi kartu provider harus dikonsumsi sekali jalan");
+});

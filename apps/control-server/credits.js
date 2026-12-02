@@ -145,6 +145,11 @@
   async function management(){
     if(!active||!admin)return;
     const [d,lotsRes,videoControl,me]=await Promise.all([api('/api/credits/admin'),api('/api/credits/lots').catch(()=>null),api('/api/video-control').catch(()=>null),api('/api/credits/me').catch(()=>null)]);
+    // Deklarasi di sini (bukan di bawah blok Router B Fase 2): aksi kartu
+    // provider 'acc' memakai `lots` — bila dideklarasikan sesudah blok itu,
+    // TDZ ReferenceError "Cannot access 'lots' before initialization"
+    // mematikan management() (2 Des 2026, PC Mas 16:14 WIB).
+    const lots=lotsRes?.lots||null;
     // Saldo aktif di halaman ini (sama dengan yang tampil otomatis di
     // header): tercatat dari Sync Deposit + pemakaian yang sudah settle.
     if(me)text('credit-admin-balance','Saldo tersedia '+fmt(me.available)+' · Dana ditahan '+fmt(me.held)+' · Terpakai '+fmt(me.spent));
@@ -169,7 +174,6 @@
         else if(providerLots.length)f.lot.value=providerLots[0].id;
         el('fund-form').scrollIntoView();}
       else if(act.task==='settle'){const r=d.usage.find(u=>u.provider===act.provider&&['pending','overrun'].includes(u.state));if(r)fillSettle(r,r.state==='overrun');else text('credit-admin-msg','Tidak ada pemakaian provider ini yang menunggu verifikasi biaya.');}}
-    const lots=lotsRes?.lots||null;
     const user=id=>d.users.find(x=>x.id===id)?.label||id;
     const lotLabel=l=>{const b=lots?.find(x=>x.id===l.id);return b?l.reference+' · sisa '+b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' (Rp'+Number(b.remainingRp).toLocaleString('id-ID')+')':l.reference+' · '+l.unit;};
     const lotEnough=(amount)=>lots?.find(x=>x.remainingRp>=amount);
