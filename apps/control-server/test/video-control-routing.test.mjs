@@ -20,10 +20,9 @@ import {
 //   perbaiki manual/mode — tanpa mengubah pilihan admin yang lain.
 
 const ROUTE3 = 'Seedance2.5 · 720P（全参考）';
-const STABLE = 'Seedance2.5 · 720P稳定（301按秒）';
 const LANCHI_B = 'seedance-2.5 · 720P · 澜驰B(¥7.5)';
 const S = 'seedance2.5-S（全参考）';
-const HUBMODEL_IDS = [ROUTE3, STABLE, LANCHI_B, S];
+const HUBMODEL_IDS = [ROUTE3, LANCHI_B, S];
 
 test('initialControl: 1 rute hubmodel, prioritas 1, manual hubmodel, plafon 50000', () => {
   assert.equal(clipLimit, 50000);
@@ -101,16 +100,22 @@ test('settingsUpdate: sakelar model divalidasi + dipertahankan bila tidak dikiri
     baseInput({
       models: {
         [ROUTE3]: { enabled: false },
-        [STABLE]: { enabled: true },
+        [LANCHI_B]: { enabled: true },
       },
     }),
   );
   assert.deepEqual(
     enabledRouteModels('hubmodel', withModels.routes.hubmodel),
-    [STABLE, LANCHI_B, S],
+    [LANCHI_B, S],
   );
   assert.throws(
     () => settingsUpdate(initialControl(), baseInput({ models: { 'model-tidak-ada': { enabled: false } } })),
+    (e) => e.code === 'VIDEO_ROUTE_INVALID',
+  );
+  // Model yang sudah dihapus dari kode (Stable, 2 Des 2026) juga ditolak
+  // saat disimpan — bukan lagi model yang dikenal.
+  assert.throws(
+    () => settingsUpdate(initialControl(), baseInput({ models: { 'Seedance2.5 · 720P稳定（301按秒）': { enabled: true } } })),
     (e) => e.code === 'VIDEO_ROUTE_INVALID',
   );
   assert.throws(
@@ -128,7 +133,6 @@ test('routeSummary: semua model OFF -> rute tidak siap + modelList berisi status
     baseInput({
       models: {
         [ROUTE3]: { enabled: false },
-        [STABLE]: { enabled: false },
         [LANCHI_B]: { enabled: false },
         [S]: { enabled: false },
       },
@@ -137,7 +141,7 @@ test('routeSummary: semua model OFF -> rute tidak siap + modelList berisi status
   const summary = routeSummary(allOff, []);
   const hub = summary.find((r) => r.id === 'hubmodel');
   assert.equal(hub.contractReady, false);
-  assert.equal(hub.modelList.length, 4);
+  assert.equal(hub.modelList.length, 3);
   assert.ok(hub.modelList.every((m) => m.enabled === false));
   assert.deepEqual(
     hub.modelList.map((m) => m.id),
@@ -157,9 +161,23 @@ test('modelEnabled: tanpa entri = ON; routeModels memuat metadata + status sakel
     modelEnabled({ models: { [ROUTE3]: { enabled: false } } }, ROUTE3),
     false,
   );
-  const list = routeModels('hubmodel', { models: { [STABLE]: { enabled: false } } });
-  assert.equal(list.length, 4);
-  assert.equal(list.find((m) => m.id === STABLE).enabled, false);
+  const list = routeModels('hubmodel', { models: { [S]: { enabled: false } } });
+  assert.equal(list.length, 3);
+  assert.equal(list.find((m) => m.id === S).enabled, false);
   assert.equal(list.find((m) => m.id === ROUTE3).enabled, true);
   assert.deepEqual(list.find((m) => m.id === ROUTE3).resolutions, ['720p']);
+});
+
+test('routeModels: entri model lama yang sudah dihapus (Stable) diabaikan, tidak crash', () => {
+  // Config tersimpan di mesin admin masih bisa menyebut Stable (job
+  // 180fda7e... 2 Des 2026). Entri basi itu harus difilter diam-diam:
+  // tidak muncul di modelList, tidak dihitung enabled, tidak crash.
+  const stale = { models: { 'Seedance2.5 · 720P稳定（301按秒）': { enabled: false } } };
+  const list = routeModels('hubmodel', stale);
+  assert.equal(list.length, 3);
+  assert.equal(list.find((m) => m.id === 'Seedance2.5 · 720P稳定（301按秒）'), undefined);
+  assert.deepEqual(
+    enabledRouteModels('hubmodel', stale),
+    [ROUTE3, LANCHI_B, S],
+  );
 });

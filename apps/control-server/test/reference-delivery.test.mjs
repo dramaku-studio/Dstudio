@@ -55,9 +55,8 @@ test('production media handoff serves only the signed asset until expiry or remo
 
 for(const [model,imageField,extra,estimate] of [
  // Estimasi live 10 dtk per model (¥/dtk x 10 x Rp2.742; Lanchi B flat):
- // Route 3 ¥0,468 -> Rp12.833; Stable ¥0,43 -> Rp11.791; Lanchi B -> Rp20.565.
+ // Route 3 ¥0,468 -> Rp12.833; Lanchi B -> Rp20.565.
  ['Seedance2.5 · 720P（全参考）','images',{},12833],
- ['Seedance2.5 · 720P稳定（301按秒）','image_refs',{resolution:'720p'},11791],
  ['seedance-2.5 · 720P · 澜驰B(¥7.5)','image_refs',{resolution:'720p'},20565],
 ])test(`local Hubmodel pilot (${model}) submits all three references once and saves the returned MP4`,async t=>{
  const root=await mkdtemp(join(tmpdir(),'dramasaku-hubmodel-'));

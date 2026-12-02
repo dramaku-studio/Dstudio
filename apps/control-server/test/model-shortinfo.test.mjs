@@ -14,12 +14,11 @@ import {profiles} from '../../../packages/providers/src/video-routes.mjs';
 // katalog live + tabel harga (kurs ¥1=Rp2.742). Tidak ada nama provider.
 const expected={
  'Seedance2.5 · 720P（全参考）':'Route 3 — ¥0,468/dtk · 30 dtk ≈ Rp38.498 · 720p · 4–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio · referensi penuh, bisa mulai 4 detik',
- 'Seedance2.5 · 720P稳定（301按秒）':'Stable 720p — ¥0,43/dtk · 30 dtk ≈ Rp35.372 · 720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio · tarif per detik, rasio paling lengkap',
  'seedance2.5-S（全参考）':'Full Reference S 720p — ¥0,35/dtk · 30 dtk ≈ Rp28.791 · 720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio · referensi penuh, termurah per detik',
  'seedance-2.5 · 720P · 澜驰B(¥7.5)':'Lanchi B 720p — flat ¥7,5/video · 30 dtk ≈ Rp20.565 · 720p · 5–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio · harga sama untuk semua durasi',
 };
 
-test('shortInfo: keempat model Hubmodel aktif — dukungan + harga, tanpa nama provider',()=>{
+test('shortInfo: ketiga model Hubmodel aktif — dukungan + harga, tanpa nama provider',()=>{
  for(const m of profiles){
   const info=modelShortInfo(m);
   assert.equal(info,expected[m.id],m.id);
@@ -43,7 +42,7 @@ test('shortInfo: /api/video/catalog membawa shortInfo tiap model',async t=>{
  const res=await fetch(base+'/api/video/catalog',{headers:{cookie}});
  assert.equal(res.status,200);
  const catalog=await res.json();
- assert.equal(catalog.models.length,4);
+ assert.equal(catalog.models.length,3);
  for(const m of catalog.models){
   assert.equal(m.shortInfo,expected[m.id],m.id);
   assert.doesNotMatch(m.shortInfo,/hubmodel|888api|aiide/i);
@@ -59,7 +58,7 @@ test('shortInfo: /api/video/catalog membawa shortInfo tiap model',async t=>{
 });
 
 test('shortInfo: /api/video/status automaticFormat (Otomatis) membawa shortInfo',async t=>{
- // Katalog live mock: keempat model ada di key Hubmodel.
+ // Katalog live mock: ketiga model ada di key Hubmodel.
  const ids=profiles.map(m=>m.id);
  const provider=async(url,opts={})=>{
   if(new URL(url).pathname.endsWith('/models'))return Response.json({data:ids.map(id=>({id}))});

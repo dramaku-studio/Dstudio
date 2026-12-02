@@ -28,7 +28,8 @@ test('S1: prices berisi penawaran video Hubmodel + gambar + workflow; tanpa TTS'
   assert.equal(res.status,200);
   const offers=res.json.offers;
   const video=offers.filter(o=>o.studio==='video');
-  assert.ok(video.length>=4,'penawaran video Hubmodel tidak lengkap: '+JSON.stringify(offers.map(o=>o.studio+':'+o.model)));
+  assert.ok(video.length>=3,'penawaran video Hubmodel tidak lengkap: '+JSON.stringify(offers.map(o=>o.studio+':'+o.model)));
+  assert.equal(video.find(o=>o.model==='Seedance2.5 · 720P稳定（301按秒）'),undefined,'Stable dihapus 2 Des 2026 — tidak ada penawaran');
   const s=video.find(o=>o.model==='seedance2.5-S（全参考）');
   assert.equal(s.provider,'hubmodel');assert.equal(s.priceBasis,'per-second');assert.equal(s.estimateCny,0.35);assert.equal(s.idrPerCny,2742);
   assert.equal(s.estimate,28791,'30 dtk S = ¥10,50 ≈ Rp28.791');

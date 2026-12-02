@@ -16,7 +16,6 @@ const css=await readFile(new URL('../app.css',import.meta.url),'utf8');
 
 const SHORTINFOS={
  route3:'Route 3 — ¥0,468/dtk · 30 dtk ≈ Rp38.498 · 720p · 4–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio · referensi penuh, bisa mulai 4 detik',
- stable:'Stable 720p — ¥0,43/dtk · 30 dtk ≈ Rp35.372 · 720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio · tarif per detik, rasio paling lengkap',
  s:'Full Reference S 720p — ¥0,35/dtk · 30 dtk ≈ Rp28.791 · 720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio · referensi penuh, termurah per detik',
  lanchi:'Lanchi B 720p — flat ¥7,5/video · 30 dtk ≈ Rp20.565 · 720p · 5–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio · harga sama untuk semua durasi',
  auto:'Otomatis — model dipilih dari route aktif; harga mengikuti model terpilih.',
@@ -92,11 +91,6 @@ test('model-card: parser shortInfo memecah judul + harga 30 dtk + dukungan + cat
   title:'Route 3',price:'30 dtk ≈ Rp38.498',
   support:'720p · 4–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio',
   note:'referensi penuh, bisa mulai 4 detik',
- }));
- assert.equal(parsed('stable'),JSON.stringify({
-  title:'Stable 720p',price:'30 dtk ≈ Rp35.372',
-  support:'720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio',
-  note:'tarif per detik, rasio paling lengkap',
  }));
  assert.equal(parsed('s'),JSON.stringify({
   title:'Full Reference S 720p',price:'30 dtk ≈ Rp28.791',

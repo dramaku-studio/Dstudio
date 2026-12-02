@@ -15,9 +15,8 @@ import {createVideoEngine} from '../video-engine.mjs';
 // (Rp1). Estimasi Tes A: S 10 dtk = ¥0,35 x 10 x Rp2.742 = Rp9.597.
 const MODEL_S='seedance2.5-S（全参考）';
 const MODEL_ROUTE3='Seedance2.5 · 720P（全参考）';
-const MODEL_STABLE='Seedance2.5 · 720P稳定（301按秒）';
 const MODEL_LANCHI='seedance-2.5 · 720P · 澜驰B(¥7.5)';
-const ALL_MODELS=[MODEL_ROUTE3,MODEL_STABLE,MODEL_LANCHI,MODEL_S];
+const ALL_MODELS=[MODEL_ROUTE3,MODEL_LANCHI,MODEL_S];
 const fixture=new URL('../../../fixtures/fixture-video.mp4',import.meta.url);
 const rootDir=join(dirname(fileURLToPath(import.meta.url)),'..');
 const loadSrc=name=>readFile(join(rootDir,name),'utf8');
@@ -94,7 +93,7 @@ test('live-price: kredit route Rp22.261 (nilai nyata Mas) + estimasi S 10 dtk Rp
   for(const [model,duration,estimate] of [
     [MODEL_S,5,4799],[MODEL_S,10,9597],[MODEL_S,30,28791],
     [MODEL_ROUTE3,10,12833],[MODEL_ROUTE3,30,38498],
-    [MODEL_STABLE,30,35372],[MODEL_LANCHI,10,20565],[MODEL_LANCHI,30,20565],
+    [MODEL_LANCHI,10,20565],[MODEL_LANCHI,30,20565],
   ]){
     const preview=await h.call('/api/video/preview','POST',previewInput(model,duration));
     assert.equal(preview.status,200,model+' '+duration+' dtk: '+JSON.stringify(preview.data));

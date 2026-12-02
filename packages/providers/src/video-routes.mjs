@@ -21,7 +21,6 @@ const base = {
 // (docs memakai seedance-2-5-301010线路3 / seedance_2.5_720p(稳定) —
 // nama itu tidak ada di katalog live, sehingga pencocokan key selalu 0).
 const hubRoute3Id = "Seedance2.5 · 720P（全参考）";
-const hubStableId = "Seedance2.5 · 720P稳定（301按秒）";
 // Lanchi B: jalur flat ¥7,5/request (katalog live huatianli.cc/api/pricing,
 // 30 Nov 2026). Tarif flat dicatat di hubmodelDocsPrice (server.mjs) —
 // profil di sini tidak menyimpan harga.
@@ -39,17 +38,6 @@ export const profiles = [
     minDuration: 4,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
-    referenceAudioFormats: ["audio/mpeg"],
-  },
-  {
-    ...base,
-    id: hubStableId,
-    label: "Seedance 2.5 Stable 720p",
-    provider: "hubmodel",
-    promptMaxChars: 20000,
-    minDuration: 5,
-    resolutions: ["720p"],
-    ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: ["audio/mpeg"],
   },
   // Lanchi B: 720p tetap, rasio hanya 9:16/16:9/1:1 (wajib di katalog),

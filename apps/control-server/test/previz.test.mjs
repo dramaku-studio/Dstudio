@@ -26,7 +26,7 @@ function firstTarget() {
 
 test("previzTargets hanya berisi profil Hubmodel mode reference dengan maxVideos>0 dan referenceSeconds null", () => {
   const targets = previzTargets();
-  assert.equal(targets.length, 4);
+  assert.equal(targets.length, 3);
   for (const t of targets) {
     assert.equal(t.provider, "hubmodel");
     assert(t.maxVideoReferences > 0);
@@ -167,7 +167,7 @@ test("previz service: targets selalu local_only; document TXT lolos; plan standa
   const service = createPrevizService({ workspace: { read: async () => null } });
   const targets = service.targets();
   assert.equal(targets.renderer, "local_only");
-  assert.equal(targets.targets.length, 4);
+  assert.equal(targets.targets.length, 3);
   const doc = await service.document(Buffer.from(story, "utf8"), "txt");
   assert.equal(doc.text, story);
   const target = firstTarget();
