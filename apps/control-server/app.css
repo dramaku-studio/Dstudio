@@ -54,7 +54,6 @@
 @media(max-width:640px){.header-actions{width:100%;justify-content:space-between}}
 
 /* Voice Studio keeps the preview player accessible at all viewport widths. */
-#tts-player{display:block;width:100%;max-width:100%;margin:12px 0 18px;border-radius:10px}#tts-player[hidden]{display:none!important}#tts-download{display:inline-flex;align-items:center;color:#fda4af;text-decoration:none;padding:10px 12px}#tts-download[hidden]{display:none!important}#tts-text{width:100%;min-height:160px}
 
 /* CP-015: discoverable primary action in each creative studio. */
 .primary-generate{min-width:162px;padding:12px 20px;box-shadow:0 0 0 1px rgba(255,255,255,.04);font-size:13px}
@@ -108,7 +107,7 @@
 #video-studio .simple-task-recovery{margin-top:auto;border-top:1px solid #292931;padding:12px 2px 0;font-size:12px}
 #video-studio .simple-task-recovery summary{cursor:pointer;color:#c7c8cf}
 #video-studio .simple-task-recovery input,#video-studio .simple-task-recovery select{width:100%;margin:5px 0}
-#video-studio .simple-mode-attachments[hidden],#video-studio .simple-hidden-controls[hidden],#video-studio #sd-aiide-recovery[hidden]{display:none!important}
+#video-studio .simple-mode-attachments[hidden],#video-studio .simple-hidden-controls[hidden]{display:none!important}
 @media(max-width:1050px){#video-studio .simple-video-layout{grid-template-columns:1fr}#video-studio .simple-video-stage{min-height:300px}}
 @media(max-width:640px){#video-studio .simple-settings{grid-template-columns:repeat(3,minmax(0,1fr))}#video-studio .simple-video-compose,#video-studio .simple-video-output{padding:14px}}
 
@@ -172,3 +171,22 @@ body.signed-out main{max-width:680px;margin:auto}
 .password-field{display:flex;gap:8px;align-items:center}
 .password-field input{flex:1;min-width:0}
 .password-field .password-toggle{flex:none;white-space:nowrap}
+
+/* Editor prompt @-tag (port referensi, aksen merah Dramasaku): lapisan highlight
+   di bawah textarea mewarnai tag terikat; dropdown saran; chip pengikat. */
+.prompt-editor{position:relative;background:#0e0e11;border-radius:9px}
+#video-studio .prompt-editor #sd-prompt{position:relative;display:block;background:transparent;margin:0;box-sizing:border-box}
+#sd-highlight{position:absolute;inset:0;overflow:hidden;pointer-events:none;box-sizing:border-box;border:1px solid transparent;padding:13px;font:inherit;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:break-word;color:transparent}
+#sd-highlight mark{color:transparent;border-radius:3px;background:#5a2e35}
+#sd-highlight .unbound{background:#784047}
+#sd-mentions:not([hidden]){display:grid;max-height:13rem;overflow:auto;background:#17171b;border:1px solid #56677a;border-radius:8px}
+#sd-mentions button{display:flex;gap:8px;align-items:center;text-align:left;min-height:42px}
+#sd-mentions button[aria-selected=true]{outline:2px solid #fc7982;outline-offset:-2px}
+#sd-mentions img{width:30px;height:30px;object-fit:cover}
+#sd-binding,.ref-order{display:flex;flex-wrap:wrap;gap:6px}
+#sd-binding button{max-width:100%;overflow-wrap:anywhere;font-size:.85em}
+.ref-order{grid-column:1/-1}.ref-order button{min-width:42px;min-height:42px}
+.attachment-card .asset-preview{touch-action:pan-y;user-select:none}
+.attachment-card:has(.ref-order) .asset-preview{cursor:grab}
+.attachment-card img{pointer-events:none}
+

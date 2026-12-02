@@ -50,6 +50,7 @@
     media = [],
     live = null,
     llmModels = [],
+    llmProvider = null,
     dirty = false,
     change = 0,
     saveChain = Promise.resolve(),
@@ -170,6 +171,7 @@
       media = m.assets;
       live = r.live;
       llmModels = r.llmModels || [];
+      llmProvider = r.llmProvider || null;
       conflict = false;
       dirty = false;
       if (!selectedShot || !data.shots.some((s) => s.id === selectedShot))
@@ -297,7 +299,10 @@
         ],
         data.model,
       ) +
-      '</select><p class="helptext">Analisis dan QC Hubmodel mengirim konteks proyek melalui API berbayar setelah konfirmasi.</p>'
+      '</select><p class="helptext">Dipakai: ' +
+      h(llmProvider || "—") +
+      (data.model ? " · " + h(data.model) : " · pilih model") +
+      ". Analisis dan QC Hubmodel mengirim konteks proyek melalui API berbayar setelah konfirmasi.</p>"
     );
   }
   function render(resetMessage = true) {
@@ -1209,12 +1214,14 @@
   }
   function final() {
     const panel = q("#wf-editor"),
-      s = selected();
+      s = selected(),
+      clips = record.clips || [],
+      clip = clips.find((c) => c.shotIds.includes(s?.id));
     panel.innerHTML =
       "<h3>Final prompt dan pengiriman</h3>" +
-      (!s
+      (!clip
         ? "<p>Susun mapping terlebih dahulu.</p>"
-        : '<label for="wf-finalshot">Shot / job</label><select id="wf-finalshot">' +
+        : '<label for="wf-finalshot">Shot yang diarahkan · pecahan tetap tersedia</label><select id="wf-finalshot">' +
           opt(
             data.shots.map((s) => ({
               id: s.id,
@@ -1222,37 +1229,80 @@
             })),
             s.id,
           ) +
+          '</select><label for="wf-finalclip">Clip hasil susunan ' +
+          h(data.clipFormat || "single") +
+          '</label><select id="wf-finalclip">' +
+          opt(
+            clips.map((c) => ({
+              id: c.id,
+              label:
+                c.id +
+                " · " +
+                c.duration +
+                " detik · " +
+                c.shotIds.length +
+                " shot",
+            })),
+            clip.id,
+          ) +
           '</select><p class="helptext">' +
+          h(clip.shotIds.join(" → ")) +
+          " · " +
+          data.shots.length +
+          " shot → " +
+          clips.length +
+          " clip. Total master " +
+          duration() +
+          ' detik.</p><details class="clip-references"><summary>Tag aset & kesiapan lampiran</summary><ul>' +
+          clip.manifest.bindings
+            .map(
+              (b) =>
+                "<li><strong>" +
+                h(b.tag) +
+                "</strong> · " +
+                h(b.name) +
+                " · " +
+                h(b.roles.join("/")) +
+                "</li>",
+            )
+            .join("") +
+          "</ul><p>" +
+          h(clip.issues.join(" ")) +
+          '</p><button type="button" id="wf-manifest" class="ghost">Unduh manifest clip</button></details><p class="helptext">' +
           (record.approvalValid
             ? "Versi disetujui."
             : "Draf · " + h(record.readiness.issues.join(" "))) +
-          '</p><label for="wf-finalprompt">Prompt video detail</label><textarea rows="10" maxlength="4000" id="wf-finalprompt">' +
-          h(s.prompt || defaultPrompt(s)) +
-          '</textarea><div class="work-actions"><button type="button" id="wf-saveprompt" class="ghost">Simpan prompt shot</button><button type="button" id="wf-copyprompt" class="ghost">Salin prompt</button><button type="button" id="wf-video" class="ghost">Buka di Buat Video</button></div><details><summary>Auto Generate Video dari Workflow</summary><label for="wf-vmodel">Model</label><select id="wf-vmodel">' +
+          '</p><details><summary>Prompt detail · struktur tetap</summary><pre id="wf-final-full" class="wf-prompt">' +
+          h(clip.fullPrompt) +
+          '</pre><button type="button" id="wf-copyfull" class="ghost">Salin prompt detail</button><button type="button" id="wf-copyall" class="ghost">Salin semua clip</button></details><label for="wf-finalprompt">Prompt klip · ' +
+          clip.providerPrompt.length +
+          ' / '+(catalog.models.find(m=>m.id===settings.model)?.family==='external'?15000:4000)+' karakter</label><textarea rows="12" readonly id="wf-finalprompt">' +
+          h(clip.providerPrompt) +
+          '</textarea><label for="wf-operator-note">Arahan tambahan / revisi untuk shot ' +
+          h(s.id) +
+          '</label><textarea id="wf-operator-note" rows="3" maxlength="4000">' +
+          h(s.prompt) +
+          '</textarea><div class="work-actions"><button type="button" id="wf-saveprompt" class="ghost">Simpan arahan dan susun ulang</button><button type="button" id="wf-copyprompt" class="ghost">Salin prompt klip</button><button type="button" id="wf-video" class="ghost">Buka clip di Buat Video</button></div><details><summary>Auto Generate Video dari Workflow</summary><label for="wf-vmodel">Model</label><select id="wf-vmodel">' +
           opt(
             catalog.models.map((m) => ({ id: m.id, label: m.label })),
             settings.model,
           ) +
           '</select><label for="wf-vmode">Mode</label><select id="wf-vmode"></select><label for="wf-vratio">Rasio sumber provider</label><select id="wf-vratio"></select><label for="wf-vres">Resolusi provider</label><select id="wf-vres"></select><label class="wf-check"><input type="checkbox" id="wf-vaudio" ' +
           (settings.generateAudio ? "checked" : "") +
-          '>Generate audio jika didukung model</label><p class="helptext">Master target ' +
-          h(data.target.resolution) +
-          " · " +
-          h(data.target.ratio) +
-          ". Durasi shot " +
-          s.duration +
-          ' detik. Parameter dan URL lampiran harus didukung model aktif.</p><button type="button" id="wf-send" ' +
-          (!record.approvalValid ? "disabled" : "") +
-          ">Generate shot ini · berbayar</button></details>") +
+          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
+          (!record.approvalValid || clip.issues.length ? "disabled" : "") +
+          ">Generate SATU clip · berbayar</button></details>") +
       '<h3>Hasil dari Workflow</h3><div id="wf-results">' +
       record.dispatches
         .map((d) => {
           const j = d.job;
           return (
             '<article class="wf-result"><strong>' +
-            h(d.shotId) +
+            h(d.clipId || d.shotId) +
             "</strong><p>" +
-            h(j?.status || d.status) +
+            h(d.shotIds?.join(", ") || d.shotId) +
+            " · " +
+            h(j?.status || d.status) + (j?.progress!=null?' · '+h(j.progress)+'%':'') + (j?.position?' · #'+h(j.position):'') +
             (d.errorCode ? " · " + h(d.errorCode) : "") +
             "</p>" +
             (j?.status === "ready"
@@ -1287,64 +1337,168 @@
             await load(true);
           })),
     );
-    if (!s) return;
+    if (!clip) return;
+    const currentClip = () =>
+      (record.clips || []).find((c) =>
+        c.shotIds.includes(selected()?.id),
+      );
+    const inputFor = (c) => ({
+      model: settings.model,
+      mode: settings.mode,
+      prompt: c.providerPrompt,
+      duration: c.duration,
+      ratio: settings.ratio || data.target.ratio,
+      resolution: settings.resolution,
+      generateAudio: settings.generateAudio,
+      assets: c.manifest.bindings.map((a, i) => ({
+        assetId: a.assetId,
+        role:
+          settings.mode === "image_to_video"
+            ? "first_frame"
+            : settings.mode === "first_last"
+              ? i === 0
+                ? "first_frame"
+                : "last_frame"
+              : "reference_" + a.kind,
+      })),
+    });
+    function providerNote() {
+      const c = currentClip(),
+        m = catalog.models.find((m) => m.id === settings.model);
+      if (!c) return;
+      const issues = [...c.issues];
+      if (m) {
+        if (c.duration < m.minDuration || c.duration > m.maxDuration)
+          issues.push(
+            "Clip " +
+              c.duration +
+              " dtk; model ini " +
+              m.minDuration +
+              "–" +
+              m.maxDuration +
+              " dtk. Sesuaikan rencana clip.",
+          );
+        if (c.manifest.bindings.length && settings.mode === "text_to_video")
+          issues.push("Pilih mode referensi untuk mempertahankan lampiran.");
+      }
+      q("#wf-provider-note").textContent =
+        issues.join(" ") ||
+        "Pengaturan disiapkan. Cek lokal memvalidasi kontrak dan URL lampiran tanpa generate.";
+      q("#wf-send").disabled = !record.approvalValid || issues.length > 0;
+    }
     q("#wf-finalshot").onchange = () => {
       selectedShot = q("#wf-finalshot").value;
       render();
     };
+    q("#wf-finalclip").onchange = () => {
+      selectedShot = clips.find((c) => c.id === q("#wf-finalclip").value)
+        .shotIds[0];
+      render();
+    };
+    q("#wf-operator-note").oninput = () => {
+      s.prompt = q("#wf-operator-note").value;
+      mark();
+      q("#wf-send").disabled = true;
+    };
     q("#wf-saveprompt").onclick = () =>
       run(async () => {
-        s.prompt = q("#wf-finalprompt").value;
-        mark();
-        await flush("Prompt " + s.id + " diperbarui");
+        await flush("Arahan " + s.id + " diperbarui");
       });
-    q("#wf-copyprompt").onclick = () =>
-      run(async () => {
-        await copy(q("#wf-finalprompt").value);
-        status("Prompt disalin.");
-      });
-    q("#wf-video").onclick = () =>
-      run(async () => {
-        transferVideoPrompt(q("#wf-finalprompt").value, "sd-plan-status");
-      });
+    q("#wf-copyprompt").onclick = () => copy(q("#wf-finalprompt").value);
+    q("#wf-copyfull").onclick = () => copy(clip.fullPrompt);
+    q("#wf-copyall").onclick = () =>
+      copy(
+        (record.clips || [])
+          .map((c) => c.fullPrompt)
+          .join("\n\n========== NEXT CLIP ==========\n\n"),
+      );
+    q("#wf-manifest").onclick = () => {
+      const value = {
+          clip: clip.id,
+          template: clip.template,
+          bindings: clip.manifest.bindings,
+          issues: clip.issues,
+        },
+        url = URL.createObjectURL(
+          new Blob([JSON.stringify(value, null, 2)], {
+            type: "application/json",
+          }),
+        ),
+        link = document.createElement("a");
+      link.href = url;
+      link.download = clip.id + "-references.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     q("#wf-vmodel").onchange = () => {
       settings.model = q("#wf-vmodel").value;
       videoOptions();
+      providerNote();
     };
     videoOptions();
-    q("#wf-vratio").onchange = () => (settings.ratio = q("#wf-vratio").value);
-    q("#wf-vmode").onchange = () => (settings.mode = q("#wf-vmode").value);
-    q("#wf-vres").onchange = () => (settings.resolution = q("#wf-vres").value);
+    for (const [id, key] of [
+      ["wf-vratio", "ratio"],
+      ["wf-vmode", "mode"],
+      ["wf-vres", "resolution"],
+    ])
+      q("#" + id).onchange = () => {
+        settings[key] = q("#" + id).value;
+        providerNote();
+      };
     q("#wf-vaudio").onchange = () =>
       (settings.generateAudio = q("#wf-vaudio").checked);
+    providerNote();
+    q("#wf-checkclip").onclick = () =>
+      run(async () => {
+        const c = currentClip();
+        if (c.issues.length) throw Error(c.issues.join(" "));
+        const result = await api("/api/video/preview", {
+          method: "POST",
+          body: inputFor(c),
+        });
+        status(
+          result.missingReferences?.length
+            ? "Kontrak sesuai; lampiran masih memerlukan URL publik aset yang sama."
+            : "Pengaturan sesuai untuk tes lokal. Tidak ada generate.",
+        );
+      });
+    q("#wf-video").onclick = () =>
+      run(async () => {
+        const c = currentClip();
+        if (c.issues.length) throw Error(c.issues.join(" "));
+        transferVideoPrompt(c.providerPrompt, "sd-plan-status");
+      });
     q("#wf-send").onclick = () =>
       run(async () => {
-        if (q("#wf-finalprompt").value !== (s.prompt || defaultPrompt(s)))
-          throw Error(
-            "Simpan perubahan prompt lalu lakukan review versi baru sebelum kirim.",
-          );
+        const c = currentClip();
+        if (!record.approvalValid) throw Error("WORKFLOW_APPROVAL_REQUIRED");
+        if (c.issues.length) throw Error(c.issues.join(" "));
         const prior = record.dispatches.find(
-          (d) => d.shotId === s.id && d.hash === record.contentHash,
-        );
-        const newTake =
-          !!prior &&
-          ["ready", "failed", "cancelled", "expired"].includes(
-            prior.job?.status || prior.status,
-          );
-        const token = uid();
+            (d) => d.shotId === c.shotIds[0] && d.hash === record.contentHash,
+          ),
+          newTake =
+            !!prior &&
+            ["ready", "failed", "cancelled", "expired"].includes(
+              prior.job?.status || prior.status,
+            );
+        const quote = await api("/api/video/preview", {
+          method: "POST",
+          body: inputFor(c),
+        });
+        window.dramasakuCredits?.quoted("wf-send", quote.quote);
         if (
           !confirm(
-            (newTake ? "Buat take baru untuk " : "Kirim ") +
-              s.id +
+            (newTake ? "Buat take baru untuk " : "Kirim SATU clip ") +
+              c.id +
               " (" +
-              s.duration +
+              c.duration +
               " detik, " +
-              settings.ratio +
-              ", " +
-              settings.resolution +
-              ") ke " +
-              settings.model +
-              "? Hubmodel mengenakan biaya sesuai akun.",
+              c.shotIds.length +
+              " shot)" +
+              (quote.quote
+                ? " · maks. Rp" + quote.quote.toLocaleString("id-ID")
+                : "") +
+              "?",
           )
         )
           return;
@@ -1353,10 +1507,14 @@
             method: "POST",
             body: {
               ...keyBody(),
-              shotId: s.id,
-              token,
+              shotId: c.shotIds[0],
+              token: uid(),
               newTake,
-              settings,
+              settings: {
+                ...settings,
+                expectedRequestHash: quote.requestHash,
+                expectedQuote: quote.quote,
+              },
               consent: "I_ACCEPT_PROVIDER_CHARGES",
             },
           }),
@@ -1467,3 +1625,4 @@
   }, 10000);
   if (csrf) load();
 })();
+

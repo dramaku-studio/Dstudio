@@ -55,10 +55,10 @@ test('S1: estimate gambar/workflow + fallback workflow ke deepseek-v4-flash',asy
   assert.equal(unknown.status,409);assert.equal(unknown.json.error,'CREDIT_RATE_MISSING');
  }finally{await h.close();}
 });
-test('S1: estimate menolak studio/provider tidak valid; voice tanpa tarif 409',async()=>{
+test('S1: estimate menolak studio/provider tidak valid (termasuk voice/TTS yang dihapus)',async()=>{
  const h=await harness();try{
-  const voice=await h.auth('/api/credits/estimate',{studio:'voice',input:{text:'Halo dari Dramasaku.'}});
-  assert.equal(voice.status,409);assert.equal(voice.json.error,'CREDIT_RATE_MISSING');
+  // TTS dihapus dari UI (keputusan Mas 2 Des 2026): estimate voice kini 422.
+  assert.equal((await h.auth('/api/credits/estimate',{studio:'voice',input:{text:'Halo dari Dramasaku.'}})).status,422);
   assert.equal((await h.auth('/api/credits/estimate',{studio:'voice',input:{text:''}})).status,422);
   assert.equal((await h.auth('/api/credits/estimate',{studio:'image',provider:'openai',model:'gpt-image-2'})).status,422);
   assert.equal((await h.auth('/api/credits/estimate',{studio:'video',model:'x'})).status,422);

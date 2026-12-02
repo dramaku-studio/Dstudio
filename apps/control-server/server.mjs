@@ -29,6 +29,9 @@ import {createImageEngine} from './image-engine.mjs';
 import {testVideoLocally} from './video-local-test.mjs';
 import {createProductionStore} from './production.mjs';
 import {createProjectPackages} from './project-package.mjs';
+import {createPrevizService} from './previz-service.mjs';
+import {createMotionService} from './motion-service.mjs';
+import {importImage} from './image-import.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
@@ -92,6 +95,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,maxDaily:1});
  const production=createProductionStore({root:resolve(dirname(vaultFile),'production'),workspace,assets:seedance});
  const workflow=createWorkflowStore({root:resolve(dirname(vaultFile),'workflow'),workspace,assets:seedance,submitVideo:{
+  extendedReferences:managedVideo,extendedModel:model=>managedVideo&&(profiles.some(m=>m.id===model)||model==='dramasaku-seedance-2.5'),
   prepare:async(shot,data,settings)=>{
    if(!settings||typeof settings!=='object')throw Object.assign(Error('WORKFLOW_VIDEO_SETTINGS'),{code:'WORKFLOW_VIDEO_SETTINGS',status:422});
    for(const ref of shot.assetIds){const a=data.assets.find(a=>a.id===ref);if(a?.assetId)await seedance.inspectAsset(a.assetId);}
@@ -102,7 +106,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
   send:(request,projectId)=>videoEngine.submit(request,projectId),
   status:id=>{try{return videoEngine.job(id);}catch{return null;}}
  }});
- const packages=createProjectPackages({root:dirname(vaultFile),workspace,assets:seedance,production,tts});
+ const packages=createProjectPackages({root:dirname(vaultFile),workspace,assets:seedance,production,tts,workflow});
+ const previz=createPrevizService({workspace,workflow});
  let edits=Promise.resolve();const edit=fn=>{const p=edits.then(fn);edits=p.catch(()=>{});return p;};
  const currentProject=async()=>(await workspace.read())?.projectId||null;
  const inspectInput=async input=>{for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
@@ -111,6 +116,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
  // mendapat shortInfo (UI menyembunyikan baris info bila <2 model aktif).
  const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.map(m=>{const s=modelShortInfo(m);return s?{...m,shortInfo:s}:m;})};};
+ const motion=createMotionService({videoEngine,seedance,currentProject,catalog:catalogWithShortInfo});
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
@@ -180,6 +186,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
    if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=r.quote)):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
+   if(req.method==='GET'&&p==='/image-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'image-studio.js')));return;}
+   if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
+   if(req.method==='GET'&&/^\/workflow-core\/(index|profile|intent|camera|image|motion)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(resolve(dir,'../../packages/workflow/src',p.split('/').at(-1))));return;}
    const s=session(req);
    if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,creditEnabled:!!credits,role:s?'admin':null,interfaceMode:s?'admin':null,csrf:s?.csrf??null,offlineOnly:!videoEnabled&&!ttsEnabled});
    if(req.method==='POST'&&p==='/api/login'){
@@ -236,7 +245,6 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     for(const r of credits.rates()){
      if(r.studio==='image')offers.push({studio:'image',provider:r.provider,model:r.model,priceBasis:'per-request',estimate:r.cap,cap:r.cap,size:'1024x1024'});
      else if(r.studio==='workflow')offers.push({studio:'workflow',provider:r.provider,model:r.model,priceBasis:'per-request',estimate:r.cap,cap:r.cap});
-     else if(r.studio==='voice')offers.push({studio:'voice',provider:r.provider,model:r.model,priceBasis:'per-request',block:r.block,estimate:r.cap,cap:r.cap});
     }
     return offers;
    }
@@ -278,15 +286,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      if(req.method==='GET'&&p==='/api/credits/prices')return send(200,{offers:creditOffers()});
      if(req.method==='POST'&&p==='/api/credits/estimate'){
        const body=await readJson(5000);
-       if(!body||typeof body!=='object'||!['image','voice','workflow'].includes(body.studio))return fail(422,'CREDIT_INVALID');
+       if(!body||typeof body!=='object'||!['image','workflow'].includes(body.studio))return fail(422,'CREDIT_INVALID');
        if(body.provider&&body.provider!=='hubmodel')return fail(422,'CREDIT_PROVIDER_UNSUPPORTED');
        let model=body.model||body.input?.model||null;
        let quantity=1;
-       if(body.studio==='voice'){
-         const text=body.input?.text;
-         if(typeof text!=='string'||!text.trim())return fail(422,'CREDIT_INVALID');
-         quantity=[...text.trim()].length;
-       }
        // Fallback workflow ke deepseek-v4-flash bila model yang diminta
        // belum punya tarif di ledger (tarif bawaan seedRates).
        let rateModel=model;
@@ -384,6 +387,12 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     const data=await workflow.state(),body=JSON.stringify({kind:'studio.workflow-draft',version:1,project:data.data},null,2);
     res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="workflow-draft.json"',...security});res.end(body);return;
    }
+   if(req.method==='GET'&&p==='/api/previz/targets')return send(200,previz.targets());
+   if(req.method==='POST'&&p==='/api/previz/document')return send(200,await previz.document(await readBinary(),String(req.headers['x-previz-format']||'')));
+   if(req.method==='POST'&&p==='/api/previz/plan')return send(200,await previz.plan(await readJson(512000)));
+   if(req.method==='GET'&&p==='/api/motion/status')return send(200,await motion.status());
+   if(req.method==='POST'&&p==='/api/motion/preview')return send(200,await motion.preview(await readJson(12000)));
+   if(req.method==='POST'&&p==='/api/motion/generate')return send(202,await motion.generate(await readJson(12000)));
    if(req.method==='GET'&&p==='/api/workspace'){const saved=await workspace.read();return send(200,{saved,currentInputHash:saved?.workspace?.input?portableHash(saved.workspace.input):null});}
    if(req.method==='POST'&&p==='/api/workspace/preview')return send(200,workspace.preview(await readJson(40_000)));
    if(req.method==='POST'&&p==='/api/workspace/save'){
@@ -482,6 +491,12 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='POST'&&p==='/api/seedance/assets'){
       const encoded=req.headers['x-asset-name']||'attachment';let name;try{name=decodeURIComponent(encoded);}catch{ return fail(422,'INVALID_ASSET_NAME');}
       const asset=await seedance.addAsset(await readBinary(),name,{projectId:await currentProject()});return send(201,{asset});
+   }
+   if(req.method==='POST'&&p==='/api/image-studio/import'){
+     const encoded=req.headers['x-asset-name']||'reference';let name;try{name=decodeURIComponent(encoded);}catch{return fail(422,'INVALID_ASSET_NAME');}
+     const result=await importImage(await readBinary(),name);
+     const asset=await seedance.addAsset(result.bytes,result.name,{projectId:await currentProject()});
+     return send(201,{asset:await seedance.inspectAsset(asset.id),converted:result.converted});
    }
    if(req.method==='GET'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/media$/.test(p)){
       const id=p.split('/')[4],{asset,bytes}=await seedance.readAsset(id);

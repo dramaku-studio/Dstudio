@@ -1,3 +1,5 @@
+import {normalizeMotionSpec} from '../../packages/workflow/src/motion.mjs';
+import {normalizeImageSpec,compileImagePrompt} from '../../packages/workflow/src/image.mjs';
 /** Durable local team workflow. Reviews are named operator attestations, not remote RBAC. */
 import {mkdir,readFile,open,rename,stat,rm,chmod} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
@@ -60,8 +62,9 @@ export function createProductionStore({root,workspace,assets,execImpl=exec}){
     const reviews=p.reviews.filter(r=>assets.resolveAsset(r.assetId));
     const clips=p.timeline.clips.filter(c=>assets.resolveAsset(c.assetId));
     const audioAssetId=assets.resolveAsset(p.timeline.audioAssetId)?p.timeline.audioAssetId:null;
-    if(reviews.length===p.reviews.length&&clips.length===p.timeline.clips.length&&audioAssetId===p.timeline.audioAssetId)continue;
-    next[key]={...p,reviews,timeline:{clips,audioAssetId},events:[...p.events]};
+    const briefs=p.briefs.map(b=>b.motionSpec?{...b,motionSpec:{...b.motionSpec,imageId:assets.resolveAsset(b.motionSpec.imageId)?b.motionSpec.imageId:null,videoId:assets.resolveAsset(b.motionSpec.videoId)?b.motionSpec.videoId:null}}:b.imageSpec?{...b,imageSpec:{...b.imageSpec,references:b.imageSpec.references.filter(id=>assets.resolveAsset(id))}}:b);
+    if(JSON.stringify(briefs)===JSON.stringify(p.briefs)&&reviews.length===p.reviews.length&&clips.length===p.timeline.clips.length&&audioAssetId===p.timeline.audioAssetId)continue;
+    next[key]={...p,briefs,reviews,timeline:{clips,audioAssetId},events:[...p.events]};
     event(next[key],'Referensi aset yang sudah dihapus dilepas dari proyek');
     changed=true;
    }
@@ -71,10 +74,14 @@ export function createProductionStore({root,workspace,assets,execImpl=exec}){
    }
   });},
   async state(){await chain;const {w,key,hash}=await context(),p=clone(projects[key]||blank());const signature=renderSignature(p,hash);return {...p,projectHash:hash,projectId:key,projectName:w?.input.projectName||null,shotCount:w?.plan.shots.length||0,approvedAssets:p.reviews.filter(r=>approved(p,r.assetId,hash)).length,renders:p.renders.map(j=>({...j,current:j.signature===signature})),paidCalls:0};},
-  async brief(input){return mutate(input,(p,w)=>{
+  async brief(input){return mutate(input,async(p,w)=>{
    if(!['image','motion'].includes(input.kind))throw bad('BRIEF_KIND_INVALID');
-   const prompt=text(input.prompt,4000),shotId=input.shotId?text(input.shotId,80):null;if(shotId&&!w.plan.shots.some(s=>s.id===shotId))throw bad('SHOT_NOT_FOUND');
-   if(p.briefs.length>=200)throw bad('BRIEF_LIMIT');p.briefs.unshift({id:randomBytes(12).toString('hex'),kind:input.kind,prompt,shotId,createdAt:new Date().toISOString()});event(p,'Draf '+(input.kind==='image'?'gambar':'gerak')+' disimpan');
+   const prompt=text(input.prompt,20000),shotId=input.shotId?text(input.shotId,80):null;if(shotId&&!w.plan.shots.some(s=>s.id===shotId))throw bad('SHOT_NOT_FOUND');
+   if(p.briefs.length>=200)throw bad('BRIEF_LIMIT');
+   const motionSpec=input.motionSpec===undefined?null:normalizeMotionSpec(input.motionSpec);if(motionSpec){if(input.kind!=='motion')throw bad('MOTION_INPUT_INVALID');const owner=(await context()).key;for(const ref of [motionSpec.imageId,motionSpec.videoId].filter(Boolean)){const a=assets.resolveAsset(ref);if(!a||a.projectId&&a.projectId!==owner||ref===motionSpec.imageId&&a.kind!=='image'||ref===motionSpec.videoId&&a.kind!=='video')throw bad('MOTION_REFERENCE_MISSING');await assets.inspectAsset(ref);await assets.pinMaster(ref,owner);}}
+   const imageSpec=input.imageSpec===undefined?null:normalizeImageSpec(input.imageSpec);
+   if(imageSpec){const owner=(await context()).key;if(input.kind!=='image')throw bad('IMAGE_DIRECTION_INVALID');for(const id of imageSpec.references){const a=assets.resolveAsset(id);if(!a||a.kind!=='image'||a.projectId&&a.projectId!==owner)throw bad('IMAGE_REFERENCE_MISSING');await assets.inspectAsset(id);}compileImagePrompt(prompt,imageSpec,id=>assets.resolveAsset(id));for(const id of imageSpec.references)await assets.pinMaster(id,owner);}
+   p.briefs.unshift({id:randomBytes(12).toString('hex'),kind:input.kind,prompt,shotId,...(imageSpec?{imageSpec}:{}),...(motionSpec?{motionSpec}:{}),createdAt:new Date().toISOString()});event(p,'Draf '+(input.kind==='image'?'gambar':'gerak')+' disimpan');
   });},
   async review(input){return mutate(input,async(p,w,hash)=>{
    const a=await assets.inspectAsset(input.assetId);if(!['approved','revision'].includes(input.decision))throw bad('REVIEW_DECISION_INVALID');
