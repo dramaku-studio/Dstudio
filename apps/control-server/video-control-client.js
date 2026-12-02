@@ -1,4 +1,3 @@
-const videoText = (id, en) => (window.DramasakuLang?.language === "en" ? en : id);
 const feedbackMessages = {
   STUDIO_UNAVAILABLE: ["Fitur sedang tidak tersedia. Coba lagi nanti atau hubungi admin.", "This feature is unavailable. Try again later or contact your admin."],
   STUDIO_REFERENCE_INVALID: ["Periksa format dan alamat lampiran.", "Check the attachment format and URL."],

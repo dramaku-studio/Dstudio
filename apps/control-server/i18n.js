@@ -93,3 +93,8 @@
  const observer=new MutationObserver(schedule);observer.observe(document.body,{subtree:true,childList:true,characterData:true});
  apply();window.DramasakuLang={get language(){return current;},setLanguage,apply};
 })();
+
+/** Helper teks id/en untuk semua skrip UI. Didefinisikan di sini (top-level, di luar IIFE)
+ *  karena i18n.js dimuat pertama di ui.html — app.js dan skrip lain memanggil
+ *  videoText saat init, sebelum video-control-client.js dimuat. */
+const videoText = (id, en) => (window.DramasakuLang?.language === "en" ? en : id);
