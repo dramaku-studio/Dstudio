@@ -12,7 +12,7 @@ import {compileVideo,channelAdapter,origins,videoError,profiles} from '../../pac
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {IDR_PER_CNY} from './operator-view.mjs';
 import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels,clipLimit} from './video-control.mjs';
-import {createLocalVideoStore} from '../../packages/media/src/local-store.mjs';
+import {createLocalVideoStore,RESULT_TTL_MS} from '../../packages/media/src/local-store.mjs';
 const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const jobId=/^[a-f0-9]{24}$/;
 const today=()=>new Date().toISOString().slice(0,10);
@@ -46,7 +46,12 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   catalogs.set(key.id,{pending});
   const models=await pending;catalogs.set(key.id,{models,checked:Date.now()});return models;
  }
- const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
+ // Batas waktu hasil: 72 jam sejak job berstatus ready (jangkar updatedAt —
+ // download() mengisinya tepat saat transisi ke ready, dan init() sudah
+ // memakai jangkar yang sama untuk arsip ulang). Setelah itu file MP4
+ // dihapus sweeper dan job berstatus 'expired'.
+ const resultExpiresAt=j=>{if(j.status!=='ready')return null;const t=Date.parse(j.updatedAt||'');return Number.isFinite(t)?new Date(t+RESULT_TTL_MS).toISOString():null;};
+ const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
  const ready=()=>{if(!initialized)throw bad('VIDEO_NOT_INITIALIZED',503);};
  const find=id=>{if(!jobId.test(id||''))throw bad('VIDEO_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('VIDEO_JOB_NOT_FOUND',404);return j;};
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.video-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
@@ -219,6 +224,31 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   },
   // Only known provider task IDs are polled. A restart must never resubmit a job.
   async close(){closing=true;await chain;await Promise.allSettled([...outbound,...polling.values()]);ledger?.close();ledger=null;},
+  // Auto-reset 72 jam (spec dramasaku-auto-reset-spec.md): job `ready`
+  // yang umurnya > 72 jam sejak selesai (jangkar updatedAt) berubah jadi
+  // 'expired', lalu file MP4-nya dihapus dari disk. Baris job + catatan
+  // settle/kredit TIDAK dihapus — hanya file hasil. File dipertahankan
+  // bila sha-nya milik job ready yang masih dalam jendela (keep-set),
+  // jadi unduhan/attach yang sedang berjalan tidak terganggu. Urutan
+  // aman: tandai expired + simpan DULU, baru hapus file. `now` bisa
+  // diinjeksi supaya tes deterministik (tanpa sleep). No-op bila engine
+  // belum init — sweeper latar tidak boleh menggagalkan start konsol.
+  async expireResults({now=Date.now()}={}){
+    if(!initialized)return {expired:[],removed:[]};
+    return serial(async()=>{
+      const cutoff=now-RESULT_TTL_MS,expired=[];
+      for(const j of jobs){
+        if(j.status!=='ready'||!j.mediaSha256)continue;
+        const readyAt=Date.parse(j.updatedAt||'');
+        if(!Number.isFinite(readyAt)||readyAt>cutoff)continue;
+        j.status='expired';j.updatedAt=new Date(now).toISOString();expired.push(j.id);
+      }
+      const live=new Set(jobs.filter(j=>j.status==='ready'&&j.mediaSha256).map(j=>j.mediaSha256));
+      const {removed}=await storage.pruneExpired({olderThanMs:RESULT_TTL_MS,keep:live,now});
+      if(expired.length)await save();
+      return {expired,removed};
+    });
+  },
   usesAsset(id){return jobs.some(j=>j.status==='waiting'&&j.input?.assets?.some(ref=>ref.assetId===id));},
   removeKey(id){return serial(async()=>{
    const blocker=jobs.find(j=>j.keyId===id&&!terminal.has(j.status));
@@ -310,7 +340,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   creditJob(id){const job=jobs.find(j=>j.id===id);return job?{released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
   pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
-  async list(owner=null){ready();const pool=await keyPool.preview('video','hubmodel');const keys=await accounts();return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:await this.channelModelIds('hubmodel'),autoActivation:false,configured:keys.length>0,maxDaily:dailyCap(pool.selected),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 · katalog live; kontrak terverifikasi 2026-12-01',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
+  async list(owner=null){ready();const pool=await keyPool.preview('video','hubmodel');const keys=await accounts();return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:await this.channelModelIds('hubmodel'),autoActivation:false,configured:keys.length>0,maxDaily:dailyCap(pool.selected),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 · katalog live; kontrak terverifikasi 2026-12-01',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
   // Import a task already created on Hubmodel. Only GET status and GET media; no billable POST.
   async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('VIDEO_READ_ONLY_IMPORT_DISABLED',403);
    if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('VIDEO_TASK_ID_INVALID',422);

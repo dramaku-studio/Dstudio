@@ -509,6 +509,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
   row.append(text);
   if(j.status==='ready'){const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.textContent='Lihat hasil';btn.onclick=()=>{sdSelectedResult=j.id;sdShowPlayer(j);};row.append(btn);
    const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='dramasaku-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);
+   if(j.expiresAt){const exp=document.createElement('small');exp.textContent='Terhapus '+new Date(j.expiresAt).toLocaleString('id-ID');row.append(exp);}
    if(j.assetId){const library=document.createElement('button');library.type='button';library.className='ghost';library.textContent='Buka Aset';library.onclick=()=>openView('assets');row.append(library);}
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
    const attach=document.createElement('button');attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset proyek (72 jam).');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}

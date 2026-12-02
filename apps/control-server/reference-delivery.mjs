@@ -3,7 +3,10 @@ import {createHmac,timingSafeEqual} from 'node:crypto';
 const hour=3600_000;
 export function referenceDelivery(origin,key,assets,now=Date.now){
  const signature=(asset,until)=>createHmac('sha256',key).update(['dramasaku-reference-v1',origin,asset.id,asset.sha256,until].join('|')).digest('hex');
- const deadline=asset=>asset.retention==='project_master'?Infinity:Date.parse(asset.createdAt)+72*hour;
+ // Batas berlaku URL referensi bertanda tangan: 72 jam sejak aset dibuat,
+ // TANPA pengecualian (koreksi Mas Ardi 2 Des 2026 09:49 WIB — termasuk
+ // aset project_master; file-nya sendiri ikut terhapus 72 jam).
+ const deadline=asset=>Date.parse(asset.createdAt)+72*hour;
  function resolve(asset,signed=false){
   if(!origin||!asset||asset.providerReference)return asset;
   const until=Math.min(now()+hour,deadline(asset));
