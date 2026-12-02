@@ -8,9 +8,10 @@ import {createReadStream} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {compileVideo,channelAdapter,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
+import {compileVideo,channelAdapter,origins,videoError,profiles} from '../../packages/providers/src/video-routes.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
-import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels} from './video-control.mjs';
+import {IDR_PER_CNY} from './operator-view.mjs';
+import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels,clipLimit} from './video-control.mjs';
 import {createLocalVideoStore} from '../../packages/media/src/local-store.mjs';
 const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const jobId=/^[a-f0-9]{24}$/;
@@ -82,6 +83,37 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    if(!['per-second','per-submit'].includes(price.basis))return null;
    return {unitPrice,blockSize:price.blockSize,basis:price.basis,source:String(price.source||'provider-catalog')};
   }catch{return null;}
+ }
+ // Estimasi live (hold) dari tarif snapshot yang SAMA dengan yang dipakai
+ // settle: per-detik x durasi ter-clamp 1-30 (rumus dan pembulatan sama
+ // dengan researchPrice di operator-view.mjs); flat = tarif flat apa pun
+ // durasinya. null bila model tidak punya tarif terverifikasi — pemanggil
+ // jatuh kembali ke quote (plafon) seperti sebelum patch ini (D6).
+ function estimateFor(provider,model,seconds){
+  const price=snapshotPrice(provider,model);
+  if(!price)return null;
+  const cny=Number(price.unitPrice);
+  if(!Number.isFinite(cny)||cny<=0)return null;
+  if(price.basis==='per-submit')return Math.round(cny*IDR_PER_CNY);
+  const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));
+  return Math.round(cny*s*IDR_PER_CNY);
+ }
+ // Estimasi termurah job apa pun yang bisa jalan di route ini: model aktif
+ // termurah pada durasi minimumnya. Gate status/submit memakai ini —
+ // bukan quote — supaya kredit di bawah plafon tetap bisa generate model
+ // murah (data nyata Mas 2 Des 2026: kredit route Rp22.261 < plafon
+ // Rp50.000, tapi estimasi Tes A S 10 dtk hanya Rp9.597).
+ function routeMinEstimate(provider){
+  const route=control.routes[provider];
+  if(!route)return null;
+  let min=null;
+  for(const id of enabledRouteModels(provider,route)){
+   const m=profiles.find(p=>p.id===id);
+   if(!m)continue;
+   const e=estimateFor(provider,id,m.minDuration);
+   if(e!=null&&(min==null||e<min))min=e;
+  }
+  return min;
  }
  async function autoSettle(j){
   // Auto-settle hanya untuk job yang masih menahan dana user (usage 'pending').
@@ -213,7 +245,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
     if(!modelEnabled(control.routes[modelProvider(input.model)],input.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
     return compileVideo(input,resolver,options);
    }
-   const eligible=routeSummary(control,jobs).filter(r=>r.enabled&&r.contractReady&&r.credit>=r.quote&&(control.mode==='auto'||r.id===control.manual))
+   const eligible=routeSummary(control,jobs).filter(r=>r.enabled&&r.contractReady&&r.credit>=(routeMinEstimate(r.id)??r.quote)&&(control.mode==='auto'||r.id===control.manual))
     .sort((a,b)=>Number(a.running>=a.limit)-Number(b.running>=b.limit)||a.priority-b.priority);
    let last;
    for(const r of eligible){
@@ -229,6 +261,11 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    throw last??bad('VIDEO_NO_ROUTE',409);
   },
   control(){return {mode:control.mode,manual:control.manual,revision,routes:routeSummary(control,jobs),managed,unknown:jobs.filter(j=>j.status==='submission_unknown'&&!sending.has(j.id)).map(pub)};},
+  // Estimasi live model+durasi (hold) dan estimasi termurah route (gate).
+  // Dipakai server.mjs (videoStatus, preview) — sumber tarifnya sama
+  // dengan settle (priceVideo), bukan tabel kedua.
+  estimateFor(provider,model,seconds){return estimateFor(provider,model,seconds);},
+  minEstimate(provider){return routeMinEstimate(provider);},
   async configure(input){return serial(async()=>{
    if(input.revision!==revision)throw bad('VIDEO_CONTROL_CHANGED',409);
    const next=settingsUpdate(control,input);
@@ -313,7 +350,12 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
     const provider=plan.provider,route=control.routes[provider];
     if(!route)throw bad('VIDEO_ROUTE_DISABLED',409);
     const clipKey=createHash('sha256').update(JSON.stringify([ownerId,projectId,plan.input.prompt,plan.input.duration,plan.input.assets.map(r=>[r.assetId,r.role])])).digest('hex');
-    if(expectedQuote!==undefined&&route.quote!==expectedQuote)throw bad('VIDEO_QUOTE_CHANGED',409);
+    // Hold = estimasi live model+durasi (bukan plafon). Bila model tidak
+    // punya tarif terverifikasi, jatuh kembali ke quote seperti sebelumnya.
+    // Plafon Rp50.000 tetap sebagai langit-langit penolakan (clipLimit).
+    const estimate=estimateFor(provider,plan.model,plan.input.duration);
+    const quote=estimate??route.quote;
+    if(expectedQuote!==undefined&&expectedQuote!==quote)throw bad('VIDEO_QUOTE_CHANGED',409);
     if(managed&&(!route.enabled||(control.mode==='manual'&&provider!==control.manual)))throw bad('VIDEO_ROUTE_DISABLED',409);
     if(provider!=='hubmodel')throw bad('VIDEO_ROUTE_DISABLED',409);
     const {selected}=await keyPool.preview('video',provider);if(!selected)throw bad('VIDEO_NO_ACTIVE_KEY',409);
@@ -322,17 +364,20 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
      const dup=jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j));
      if(dup)return pub(dup);
      if(jobs.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length>=2)throw bad('VIDEO_ACCOUNT_FULL',429);
-     if(!route.quote||route.credit<route.quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
+     if(!quote||route.credit<quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
      const committed=jobs.filter(j=>j.clipKey===clipKey&&!j.released).reduce((sum,j)=>sum+j.quote,0);
-     if(committed+route.quote>50000)throw bad('VIDEO_CLIP_BUDGET',409);
+     if(committed+quote>clipLimit)throw bad('VIDEO_CLIP_BUDGET',409);
 
     }
     const now=new Date().toISOString();
-    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,createdAt:now,updatedAt:now,status:'waiting'};
-    creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:route.quote},expectedQuote);
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
+    // Dana yang ditahan = estimasi (videoCap di ledger = jumlah hold; ambang
+    // overrun di settle ikut estimasi ini, bukan plafon — selisih biaya
+    // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).
+    creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:quote},expectedQuote??quote);
     const price=snapshotPrice(provider,j.model);
     if(price)j.price={...price,at:now};
-    if(managed){route.credit-=route.quote;revision++;}
+    if(managed){route.credit-=quote;revision++;}
     jobs.push(j);
     try{await save();}catch(error){jobs.pop();releaseWaiting(j);creditLedger?.release(j.id);throw error;}
     if(!managed){const send=await claim(j);if(send)await send();}

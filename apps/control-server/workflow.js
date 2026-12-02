@@ -1485,7 +1485,7 @@
           method: "POST",
           body: inputFor(c),
         });
-        window.dramasakuCredits?.quoted("wf-send", quote.quote);
+        window.dramasakuCredits?.quoted("wf-send", quote.estimate ?? quote.quote, quote.estimate != null);
         if (
           !confirm(
             (newTake ? "Buat take baru untuk " : "Kirim SATU clip ") +
@@ -1495,9 +1495,11 @@
               " detik, " +
               c.shotIds.length +
               " shot)" +
-              (quote.quote
-                ? " · maks. Rp" + quote.quote.toLocaleString("id-ID")
-                : "") +
+              (quote.estimate != null
+                ? " · Rp" + quote.estimate.toLocaleString("id-ID")
+                : quote.quote
+                  ? " · maks. Rp" + quote.quote.toLocaleString("id-ID")
+                  : "") +
               "?",
           )
         )
@@ -1513,7 +1515,7 @@
               settings: {
                 ...settings,
                 expectedRequestHash: quote.requestHash,
-                expectedQuote: quote.quote,
+                expectedQuote: quote.estimate ?? quote.quote,
               },
               consent: "I_ACCEPT_PROVIDER_CHARGES",
             },

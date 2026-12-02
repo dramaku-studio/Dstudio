@@ -121,7 +121,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     const data=await videoEngine.list(owner),policy=videoEngine.control();
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
     if(!managedVideo)return {...data,...visibility,serverPolling:true};
-    const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=r.quote)
+    const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))
       .sort((a,b)=>a.priority-b.priority);
     const ids=await Promise.all(routes.map(r=>videoEngine.channelModelIds(r.id)));
     const availableModels=ids.flat();
@@ -184,7 +184,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/i18n.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'i18n.js')));return;}
    if(req.method==='GET'&&p==='/internal.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'internal.js')));return;}
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
-   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=r.quote)):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
+   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:managedVideo?Boolean(videoEnabled&&videoEngine.control().routes.some(r=>r.enabled&&r.contractReady&&r.quote&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))):(videoEnabled&&videoCapabilityVerified)||(ttsEnabled&&ttsCapabilityVerified)});
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
    if(req.method==='GET'&&p==='/image-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'image-studio.js')));return;}
    if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
@@ -437,7 +437,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      const audio=await tts.audio(p.split('/')[4]);const asset=await seedance.addAsset(audio.bytes,'dramasaku-voiceover.mp3',{projectId:await currentProject()});return send(201,{asset});
    }
    if(req.method==='GET'&&p==='/api/video/catalog')return send(200,catalogWithShortInfo());
-   if(req.method==='POST'&&p==='/api/video/preview'){const input=await inspectInput(await readJson(100000));if(managedVideo){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{...plan,quote:videoEngine.control().routes.find(r=>r.id===plan.provider)?.quote});}return send(200,compileVideo(input,id=>seedance.resolveAsset(id)));}
+   if(req.method==='POST'&&p==='/api/video/preview'){const input=await inspectInput(await readJson(100000));if(managedVideo){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{...plan,quote:videoEngine.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:videoEngine.estimateFor(plan.provider,plan.model,plan.input.duration)});}return send(200,compileVideo(input,id=>seedance.resolveAsset(id)));}
    if(req.method==='POST'&&p==='/api/video/test'){const input=await readJson(100000);if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='dramasaku-seedance-2.5')){const plan=await videoEngine.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testVideoLocally(input,seedance));}
    if(req.method==='GET'&&p==='/api/video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>!j.projectId||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider==='hubmodel'),legacyJobs:jobs.filter(j=>j.provider!=='hubmodel')});}
    if(req.method==='POST'&&p==='/api/video/drafts'){const input=await inspectInput(await readJson(100000));return send(201,await seedance.createJob(input,{provider:'hubmodel',projectId:await currentProject()}));}

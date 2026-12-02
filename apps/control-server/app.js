@@ -297,7 +297,11 @@ async function sdLiveStatus(){
   const data=await api(sdLiveBase()+'/status');
   showEngineState(data);return data;
  }catch(e){
-  sdLiveConfiguration=null;$('sd-live').disabled=true;showEngineState(null);throw e;
+  sdLiveConfiguration=null;$('sd-live').disabled=true;showEngineState(null);
+  // Audit go-live 2 Des 2026 (A1a): jangan biarkan kegagalan status diam —
+  // tulis jelas di bawah tombol, bukan hanya status bar kecil di atas.
+  sdText('sd-live-status','Status video gagal dimuat: '+e.message+'. Klik Muat ulang.');
+  throw e;
  }
 }
 let sdPollTimer=null,sdPollBusy=false,sdPollCount=0,sdPollFailures=0;
@@ -441,9 +445,9 @@ $('sd-live').addEventListener('click',async()=>{
   const input=sdInput();
   const plan=await api('/api/video/preview',{method:'POST',body:input});
   if(plan.missingReferences.length){submitError='Pasangkan setiap lampiran dengan URL publik aset yang sama sebelum generate.';return;}
-  window.dramasakuCredits?.quoted('sd-live',plan.quote);
-  if(!confirm('Hasilkan satu video'+(plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
-  const res=await api(sdLiveBase()+'/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
+  window.dramasakuCredits?.quoted('sd-live',plan.estimate??plan.quote,plan.estimate!=null);
+  if(!confirm('Hasilkan satu video'+(plan.estimate!=null?' · tahan Rp'+plan.estimate.toLocaleString('id-ID'):plan.quote?' · tahan hingga Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
+  const res=await api(sdLiveBase()+'/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.estimate??plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   sessionStorage.removeItem('dramasaku.video.action');
   sdPollCount=0;sdPollFailures=0;
   sdText('sd-live-status',res.job.status==='submission_unknown'?'Pengiriman belum pasti. Cek Task Logs sebelum mengulang.':'Video sedang dibuat. Hasil akan muncul otomatis di kanan.');

@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomBytes} from 'node:crypto';
 import {createLocalConsole} from '../server.mjs';
+import {openCredits} from '../credit-ledger.mjs';
 
 // Item E (auto-settle) — mock transport saja, TIDAK ADA POST ke provider.
 // Model S Hubmodel: ¥0,35/dtk (katalog live, terbukti Tes 02). Fixture MP4
@@ -106,7 +107,9 @@ test('auto-settle: sukses + MP4 terverifikasi -> settle measured, sisa hold dile
   const lot=await hubmodelFunded(h);
   await configure(h,'hubmodel',30000,32260);
   assert.equal((await h.call('/api/credits/me')).data.available,50000);
-  const {id,job}=await runJob(h,submitInput(MODEL_S),30000);
+  // Hold = estimasi live (S 10 dtk = ¥3,50 ≈ Rp9.597), bukan plafon
+  // Rp30.000 — plafon hanya langit-langit penolakan (live-price 2 Des 2026).
+  const {id,job}=await runJob(h,submitInput(MODEL_S),9597);
   assert.equal(job.status,'ready');
   assert.equal(Math.round(job.mediaDuration),2);
   assert.equal(job.needsSettlement,false);
@@ -142,34 +145,43 @@ test('auto-settle: sukses + MP4 terverifikasi -> settle measured, sisa hold dile
 });
 
 test('overrun: biaya aktual > cap -> status overrun + approve admin via settle',async t=>{
-  const h=await harness();
-  t.after(h.close);
-  const lot=await hubmodelFunded(h);
-  await configure(h,'hubmodel',500,32260);
-  const {id,job}=await runJob(h,submitInput(MODEL_S),500);
-  assert.equal(job.status,'ready');
-  assert.equal(job.needsSettlement,false);
-  const admin=(await h.call('/api/credits/admin')).data;
-  const row=admin.usage.find(u=>u.job===id);
-  assert.equal(row.state,'overrun');
-  assert.equal(row.actual,1919);
-  assert.equal(row.charged,null);
-  const me=(await h.call('/api/credits/me')).data;
-  assert.equal(me.held,500);
-  assert.equal(me.available,49500);
-  // Settle tanpa approve tetap overrun (tidak diam-diam menagih lebih).
-  const keep=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:2,unitPrice:'0.35',blockSize:1});
-  assert.equal(keep.status,200);
-  assert.equal(keep.data.state,'overrun');
-  assert.equal(keep.data.balance.available,49500);
-  // Admin approve: hanya cap yang dibebankan ke user (selisih beban studio).
-  const approved=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:2,unitPrice:'0.35',blockSize:1,approveOverrun:true});
-  assert.equal(approved.status,200);
-  assert.equal(approved.data.state,'settled');
-  assert.equal(approved.data.charged,500);
-  assert.equal(approved.data.balance.available,49500);
-  assert.equal(approved.data.balance.held,0);
-  assert.equal(approved.data.balance.spent,500);
+  // Dulu diuji lewat engine dengan quote 500 (< estimasi) — jalur itu
+  // tidak ada lagi sejak hold = estimasi live (2 Des 2026): cap job selalu
+  // = estimasi, jadi overrun kini hanya bisa dari biaya aktual yang
+  // melebihi estimasi. Perilaku ledger-nya diuji langsung di sini
+  // (cap 500, aktual Rp1.919): overrun -> approve -> settled, ditagih cap.
+  const dir=await mkdtemp(join(tmpdir(),'dramasaku-overrun-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const credits=openCredits(join(dir,'credit.sqlite'));
+  try{
+    credits.lot({provider:'hubmodel',unit:'CNY',units:30,principal:82260,fee:0,reference:'HUBMODEL-QA-30CNY'});
+    const lot=credits.lotBalances()[0];
+    credits.fund({owner:'local-admin',kind:'allocation',amount:50000,reference:'ALLOC-qa-50000'});
+    credits.hold('job-overrun-qa','local-admin',{studio:'video',provider:'hubmodel',model:MODEL_S,videoCap:500},500);
+    // Biaya aktual 2 dtk x ¥0,35 = ¥0,70 ≈ Rp1.919 > cap Rp500.
+    credits.settle({job:'job-overrun-qa',method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:2,unitPrice:'0.35',blockSize:1});
+    const admin=credits.admin();
+    const row=admin.usage.find(u=>u.job==='job-overrun-qa');
+    assert.equal(row.state,'overrun');
+    assert.equal(row.actual,1919);
+    assert.equal(row.charged,null);
+    const me=credits.balance('local-admin');
+    assert.equal(me.held,500);
+    assert.equal(me.available,49500);
+    // Settle tanpa approve tetap overrun (tidak diam-diam menagih lebih).
+    credits.settle({job:'job-overrun-qa',method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:2,unitPrice:'0.35',blockSize:1});
+    assert.equal(credits.admin().usage.find(u=>u.job==='job-overrun-qa').state,'overrun');
+    assert.equal(credits.balance('local-admin').available,49500);
+    // Admin approve: hanya cap yang dibebankan ke user (selisih beban studio).
+    credits.settle({job:'job-overrun-qa',method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:2,unitPrice:'0.35',blockSize:1,approveOverrun:true});
+    const done=credits.admin().usage.find(u=>u.job==='job-overrun-qa');
+    assert.equal(done.state,'settled');
+    assert.equal(done.charged,500);
+    const after=credits.balance('local-admin');
+    assert.equal(after.available,49500);
+    assert.equal(after.held,0);
+    assert.equal(after.spent,500);
+  }finally{credits.close();}
 });
 
 test('provider gagal -> release() terpanggil, saldo kembali penuh',async t=>{
@@ -177,11 +189,11 @@ test('provider gagal -> release() terpanggil, saldo kembali penuh',async t=>{
   t.after(h.close);
   await hubmodelFunded(h);
   await configure(h,'hubmodel',30000,32260);
-  const submit=await h.call('/api/video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:30000});
+  const submit=await h.call('/api/video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:9597});
   assert.equal(submit.status,201);
   const id=submit.data.job.id;
-  assert.equal((await h.call('/api/credits/me')).data.held,30000);
-  assert.equal((await h.call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,2260);
+  assert.equal((await h.call('/api/credits/me')).data.held,9597);
+  assert.equal((await h.call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,22663);
   h.setMode('failed');
   await h.app.videoEngine.pump();
   const job=await h.app.videoEngine.check(id);

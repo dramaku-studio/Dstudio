@@ -588,16 +588,20 @@
           method: "POST",
           body: request,
         });
-      window.dramasakuCredits?.quoted("motion-generate", preview.quote);
+      window.dramasakuCredits?.quoted("motion-generate", preview.estimate ?? preview.quote, preview.estimate != null);
       if (preview.missingReferences.length)
         throw Error("MOTION_PUBLIC_REFERENCES_REQUIRED");
       if (
         !confirm(
-          preview.quote != null
-            ? "Hasilkan satu klip gerak · tahan hingga Rp" +
-                Number(preview.quote).toLocaleString("id-ID") +
+          preview.estimate != null
+            ? "Hasilkan satu klip gerak · tahan Rp" +
+                Number(preview.estimate).toLocaleString("id-ID") +
                 "?"
-            : "Hasilkan satu klip gerak?",
+            : preview.quote != null
+              ? "Hasilkan satu klip gerak · tahan hingga Rp" +
+                  Number(preview.quote).toLocaleString("id-ID") +
+                  "?"
+              : "Hasilkan satu klip gerak?",
         )
       )
         return;
@@ -606,7 +610,7 @@
         body: {
           ...request,
           expectedRequestHash: preview.requestHash,
-          expectedQuote: preview.quote,
+          expectedQuote: preview.estimate ?? preview.quote,
           consent: "I_ACCEPT_PROVIDER_CHARGES",
         },
       });

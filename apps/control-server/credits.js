@@ -29,11 +29,12 @@
   function action(label,fn){const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;b.onclick=fn;return b;}
   let offers=[];
   let pricesUnavailable=false;
-  // Durasi yang dipilih operator di Buat Video (#sd-duration, slider 4-30).
-  // Dipakai supaya estimasi harga per-detik mengikuti durasi klip, bukan
-  // hardcode 5 detik. Fallback 5 detik bila slider tidak ada / tidak valid.
-  function selectedVideoSeconds(o){
-    const slider=el('sd-duration');
+  // Durasi yang dipilih operator di Buat Video (#sd-duration, slider 4-30)
+  // atau Studio Gerak (#motion-duration). Dipakai supaya estimasi harga
+  // per-detik mengikuti durasi klip, bukan hardcode 5 detik. Fallback 5
+  // detik bila slider tidak ada / tidak valid.
+  function selectedVideoSeconds(o,elId='sd-duration'){
+    const slider=el(elId);
     const v=slider?Math.floor(Number(slider.value)):NaN;
     if(!Number.isFinite(v))return 5;
     const min=Math.max(1,o?.minSeconds??1),max=Math.min(30,o?.maxSeconds??30);
@@ -68,20 +69,47 @@
       root.append(card);
     }
   }
-  function quoted(button,cap){
-    if(!Number.isSafeInteger(cap))return;
+  // Tombol menampilkan estimasi live (tanpa "maks.") bila pemanggil
+  // membawa estimasi; plafon tetap ditulis dengan "maks." bila tidak ada
+  // estimasi (D6: estimasi hilang = sinyal perbarui tabel harga, bukan
+  // alasan memblokir generate).
+  function quoted(button,amount,isEstimate=false){
+    if(!Number.isSafeInteger(amount))return;
     const node=el(button);if(!node)return;
-    node.textContent=node.textContent.split(' · ')[0]+' · '+words('maks. ','max. ')+fmt(cap);
+    node.textContent=node.textContent.split(' · ')[0]+' · '+(isEstimate?'':words('maks. ','max. '))+fmt(amount);
+  }
+  // Estimasi live tombol dari penawaran /api/credits/prices: per-detik x
+  // durasi terpilih (rumus dan pembulatan sama dengan researchPrice),
+  // flat = estimasi penawaran. null bila tidak bisa dihitung — pemanggil
+  // jatuh kembali ke "maks." plafon (D6).
+  function buttonEstimate(o,secondsEl){
+    if(!o)return null;
+    if(o.priceBasis==='per-second'&&o.estimateCny!=null&&o.idrPerCny!=null){
+      if(!secondsEl)return null;
+      return Math.round(o.estimateCny*selectedVideoSeconds(o,secondsEl)*o.idrPerCny);
+    }
+    return o.estimate??null;
   }
   function buttons(){
-    for(const [studio,button,model,res] of [
-      ['image','image-generate-ai'],['video','sd-live','sd-model','sd-resolution'],['motion','motion-generate','motion-model','motion-resolution'],
-      ['workflow','wf-analyse','wf-llm'],['workflow','wf-agentqc','wf-llm'],['video','wf-send','wf-vmodel','wf-vres']]){
+    const entries=[
+      {studio:'image',button:'image-generate-ai'},
+      {studio:'video',button:'sd-live',model:'sd-model',res:'sd-resolution',seconds:'sd-duration'},
+      // Gerak memakai penawaran video yang sama (mesin video yang sama).
+      {studio:'video',button:'motion-generate',model:'motion-model',res:'motion-resolution',seconds:'motion-duration'},
+      // Workflow: penawaran workflow apa pun model LLM terpilih (server
+      // jatuh kembali ke deepseek-v4-flash, Rp1.000).
+      {studio:'workflow',button:'wf-analyse'},
+      {studio:'workflow',button:'wf-agentqc'},
+      // Kirim video workflow: durasi klip tidak ada di DOM — estimasi
+      // baru ditulis quoted() setelah preview; pra-klik kembali ke plafon.
+      {studio:'video',button:'wf-send',model:'wf-vmodel',res:'wf-vres'},
+    ];
+    for(const {studio,button,model,res,seconds} of entries){
       const b=el(button);if(!b)continue;
-      const o=offers.find(x=>x.studio===studio&&(!x.provider)&&(!model||x.model===el(model)?.value)&&(!res||!el(res)?.value||el(res).value===x.resolution));
-      let amount=o?.cap;
+      const o=offers.find(x=>x.studio===studio&&(!x.provider||x.provider==='hubmodel')&&(!model||x.model===el(model)?.value)&&(!res||!el(res)?.value||x.resolutions?.includes(el(res).value)));
+      const amount=buttonEstimate(o,seconds);
       const label=button==='wf-analyse'?words('Analisis cerita','Analyse story'):button==='wf-agentqc'?words('Tinjau storyboard','Review storyboard'):words('Hasilkan','Generate');
-      b.textContent=label+(amount!=null?' · '+words('maks. ','max. ')+fmt(amount):o?' · '+priceText(null):!b.disabled?' · '+words('lihat biaya','review cost'):'');
+      b.textContent=label+(amount!=null?' · '+fmt(amount):o!=null?' · '+words('maks. ','max. ')+fmt(o.cap):!b.disabled?' · '+words('lihat biaya','review cost'):'');
     }
   }
   document.addEventListener('input',buttons);
@@ -209,9 +237,11 @@
       let quote;
       try{quote=await api('/api/credits/estimate',{method:'POST',body:{studio,model:body.input?.model||body.model}});}catch(e){throw Error(msg(e));}
       const action=studio==='image'?'image-generate-ai':body.operation==='qc'?'wf-agentqc':'wf-analyse';
-      quoted(action,quote.cap);
+      // Gambar/workflow memakai tarif flat per-request — cap dari estimate
+      // memang estimasinya (Rp548 / Rp1.000), jadi ditulis apa adanya.
+      quoted(action,quote.cap,true);
       if(quote.available<quote.cap)throw Error(errors.CREDIT_INSUFFICIENT);
-      const consent=document.documentElement.lang==='en'?'Reserve up to '+fmt(quote.cap)+' from your balance of '+fmt(quote.available)+'? Final charges follow actual usage.':'Tahan maksimal '+fmt(quote.cap)+' dari saldo '+fmt(quote.available)+'? Biaya akhir mengikuti pemakaian aktual.';
+      const consent=document.documentElement.lang==='en'?'Reserve '+fmt(quote.cap)+' from your balance of '+fmt(quote.available)+'? Final charges follow actual usage.':'Tahan '+fmt(quote.cap)+' dari saldo '+fmt(quote.available)+'? Biaya akhir mengikuti pemakaian aktual.';
       if(!confirm(studios[studio]+' · '+consent))throw Error('Dibatalkan.');
       body.approvedCap=quote.cap;
     },

@@ -44,19 +44,21 @@ test('production media handoff serves only the signed asset until expiry or remo
  const nearEnd=referenceDelivery(origin,key,app.seedance,()=>Date.parse(a.createdAt)+72*3600000-100).resolve(a,true);
  assert.equal(Number(new URL(nearEnd.providerReference).pathname.split('/').at(-2)),Date.parse(a.createdAt)+72*3600000);
  await app.keyPools.add({label:'Test key',group:'video',provider:'hubmodel',secret:'test-only-credential'});
- await app.videoEngine.configure({provider:'hubmodel',mode:'manual',manual:'hubmodel',limit:1,priority:1,enabled:true,quote:1000,credit:5000,revision:0});
+ await app.videoEngine.configure({provider:'hubmodel',mode:'manual',manual:'hubmodel',limit:1,priority:1,enabled:true,quote:50000,credit:10000,revision:0});
  const ledger=openCredits(join(root,'internal-credit.sqlite'));
- try{ledger.fund({kind:'allocation',owner:'operator',amount:1000,reference:'test allocation'});}finally{ledger.close();}
- await app.videoEngine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:1000},null,'local_generation','operator');
+ try{ledger.fund({kind:'allocation',owner:'operator',amount:10000,reference:'test allocation'});}finally{ledger.close();}
+ await app.videoEngine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:9597},null,'local_generation','operator');
  await app.videoEngine.pump();assert.equal(posted.length,1);assert.equal(posted[0].prompt,'Frame @Image1');
  assert.deepEqual((await get(new URL(posted[0].content[0].image_url.url).pathname)).data,bytes);
  await app.seedance.removeAsset(a.id,null);assert.equal((await get(path)).status,404);
 });
 
-for(const [model,imageField,extra] of [
- ['Seedance2.5 · 720P（全参考）','images',{}],
- ['Seedance2.5 · 720P稳定（301按秒）','image_refs',{resolution:'720p'}],
- ['seedance-2.5 · 720P · 澜驰B(¥7.5)','image_refs',{resolution:'720p'}],
+for(const [model,imageField,extra,estimate] of [
+ // Estimasi live 10 dtk per model (¥/dtk x 10 x Rp2.742; Lanchi B flat):
+ // Route 3 ¥0,468 -> Rp12.833; Stable ¥0,43 -> Rp11.791; Lanchi B -> Rp20.565.
+ ['Seedance2.5 · 720P（全参考）','images',{},12833],
+ ['Seedance2.5 · 720P稳定（301按秒）','image_refs',{resolution:'720p'},11791],
+ ['seedance-2.5 · 720P · 澜驰B(¥7.5)','image_refs',{resolution:'720p'},20565],
 ])test(`local Hubmodel pilot (${model}) submits all three references once and saves the returned MP4`,async t=>{
  const root=await mkdtemp(join(tmpdir(),'dramasaku-hubmodel-'));
  const port=43000+Math.floor(Math.random()*3000);
@@ -109,14 +111,16 @@ for(const [model,imageField,extra] of [
  const links=assets.map(asset=>'https://media.example.org/'+asset.name);
  for(const [index,asset] of assets.entries())await app.seedance.bindReference(asset.id,links[index]);
  await app.keyPools.add({label:'Test Hubmodel',group:'video',provider:'hubmodel',secret:'test-only-hubmodel-key'});
- await app.videoEngine.configure({provider:'hubmodel',mode:'manual',manual:'hubmodel',limit:1,priority:1,enabled:true,quote:25000,credit:25000,revision:0});
+ await app.videoEngine.configure({provider:'hubmodel',mode:'manual',manual:'hubmodel',limit:1,priority:1,enabled:true,quote:50000,credit:25000,revision:0});
  const ledger=openCredits(join(root,'internal-credit.sqlite'));
  try{ledger.fund({kind:'allocation',owner:'operator',amount:25000,reference:'one local simulation'});}finally{ledger.close();}
  const plan=await app.videoEngine.prepare(input);
  assert.deepEqual(plan.missingReferences,[]);
  await assert.rejects(app.videoEngine.submit({input}),{code:'VIDEO_COST_CONSENT_REQUIRED'});
  assert.equal(posts.length,0);
- const request={input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:25000,actionId:'one-hubmodel-test'};
+ // Estimasi live 10 dtk model ini (lihat tabel di atas) — hold = estimasi,
+ // bukan plafon (live-price 2 Des 2026).
+ const request={input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:estimate,actionId:'one-hubmodel-test'};
  const job=await app.videoEngine.submit(request,null,'local_generation','operator');
  await app.videoEngine.pump();
  assert.equal(app.videoEngine.job(job.id).status,'submitted');
