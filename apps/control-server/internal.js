@@ -231,7 +231,7 @@ async function internalReload(){
  if(!internalDirty||previous?.projectId!==state.projectId){internalTimeline=structuredClone(state.timeline.clips);internalAudio=state.timeline.audioAssetId;internalDirty=false;}
  sdOptions('image-shot',[{id:'',label:'Tanpa shot'},...(activeWorkspace?.plan.shots||[]).map(s=>({id:s.id,label:`${s.id} · ${s.description.slice(0,70)}`}))],$('image-shot').value);
  internalPaintBriefs();internalPaintMedia();internalPaintTimeline();internalPaintWorkflow();
- const renders=$('film-renders');renders.replaceChildren();for(const r of state.renders){const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',`${r.status==='ready'?'Selesai':r.status==='rendering'?'Sedang merender':r.status} · ${new Date(r.createdAt).toLocaleString()}${r.current?'':' · versi sebelumnya'}`));if(r.status==='ready')row.append(internalButton('Lihat Film',()=>internalShowRender(r)));renders.append(row);}
+ const renders=$('film-renders');renders.replaceChildren();for(const r of state.renders){const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',`${r.status==='ready'?'Selesai':r.status==='rendering'?'Sedang merender':r.status} · ${new Date(r.createdAt).toLocaleString()}${r.current?'':' · versi sebelumnya'}${r.status==='ready'&&r.expiresAt?` · Hapus otomatis ${new Date(r.expiresAt).toLocaleString()}`:''}`));if(r.status==='ready')row.append(internalButton('Lihat Film',()=>internalShowRender(r)));renders.append(row);}
  const active=state.renders.find(r=>r.status==='rendering');
  internalPaintHistory();
  if(active)$('film-status').textContent='Merender aset lokal… tidak ada request AI.';

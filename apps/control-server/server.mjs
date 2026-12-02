@@ -560,6 +560,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  async function cleanAssets(){
   await seedance.expireAssets(production.isRenderSource);
   await videoEngine.expireResults();
+  await production.expireRenders();
   await production.pruneMissingAssets();
  }
  return {server,vault,keyPools,demo,seedance,workspace,videoEngine,tts,production,packages,workflow,listen:async()=>{await seedance.init();await videoEngine.init();await tts.init();await production.init();

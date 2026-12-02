@@ -8,6 +8,7 @@ import {createLocalVideoStore,RESULT_TTL_MS} from '../../../packages/media/src/l
 import {createSeedanceLocalStore} from '../../../packages/media/src/seedance-local-store.mjs';
 import {createEncryptedKeyPools} from '../../../packages/security/src/key-pools.mjs';
 import {createVideoEngine} from '../video-engine.mjs';
+import {createProductionStore} from '../production.mjs';
 
 // Auto-reset 72 jam (spec ~/workspace/dramasaku-auto-reset-spec.md):
 // file MP4 hasil + aset konsol terhapus otomatis setelah 72 jam, tanpa
@@ -149,5 +150,107 @@ test('engine: expireResults no-op bila engine belum init',async()=>{
     const keys=createEncryptedKeyPools({file:join(root,'pool.enc.json'),key:randomBytes(32).toString('base64')});
     const engine=createVideoEngine({root:join(root,'jobs'),keyPool:keys,enabled:true,capabilityVerified:true,fetchImpl:async()=>{throw Error('must not run');}});
     assert.deepEqual(await engine.expireResults(),{expired:[],removed:[]});
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+// Render film lokal (penyamaan Mas Ardi 2 Des 2026 09:58 WIB): hasil
+// engine yang tersimpan di akun ikut batas 72 jam, tanpa pengecualian.
+const prodId=()=>randomBytes(12).toString('hex');
+const prodWorkspace=(projectId)=>({read:async()=>({workspace:{input:{projectName:'Tes'},plan:{shots:[]}},projectId})});
+async function seedProduction(root,projectId,renders){
+  const projects={[projectId]:{revision:0,briefs:[],reviews:[],timeline:{clips:[],audioAssetId:null},events:[],renders}};
+  await writeFile(join(root,'production.json'),JSON.stringify({schema:1,projects}));
+}
+async function prodFile(root,id,mtime){
+  const p=join(root,id+'.mp4');await writeFile(p,Buffer.from('fake-mp4'));
+  await utimes(p,new Date(mtime),new Date(mtime));
+  return p;
+}
+const prodExists=async(root,name)=>{try{await stat(join(root,name));return true;}catch{return false;}};
+
+test('production: render 73 jam terhapus (entri + file), 71 jam dipertahankan, yatim + sisa gagal ikut; media menolak',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'ds-autoreset-prod-'));
+  try{
+    const now=Date.parse('2026-12-02T09:00:00Z');
+    const oldId=prodId(),youngId=prodId(),failedId=prodId(),orphanId=prodId(),orphanYoungId=prodId();
+    const renders=[
+      {id:oldId,status:'ready',signature:'s1',projectHash:'h',createdAt:new Date(now-73*HOUR).toISOString(),finishedAt:new Date(now-73*HOUR).toISOString(),bytes:8,sha256:'a',duration:3,source:'local_edit',paidCalls:0},
+      {id:youngId,status:'ready',signature:'s1',projectHash:'h',createdAt:new Date(now-71*HOUR).toISOString(),finishedAt:new Date(now-71*HOUR).toISOString(),bytes:8,sha256:'b',duration:3,source:'local_edit',paidCalls:0},
+      {id:failedId,status:'failed',signature:'s1',projectHash:'h',createdAt:new Date(now-73*HOUR).toISOString(),errorCode:'LOCAL_RENDER_FAILED_CHECK_FFMPEG_AND_MEDIA',source:'local_edit',paidCalls:0},
+    ];
+    await seedProduction(root,'proj-1',renders);
+    await prodFile(root,oldId,now-73*HOUR);
+    await prodFile(root,youngId,now-71*HOUR);
+    await prodFile(root,failedId,now-73*HOUR);
+    await prodFile(root,orphanId,now-73*HOUR);
+    await prodFile(root,orphanYoungId,now-71*HOUR);
+    const store=createProductionStore({root,workspace:prodWorkspace('proj-1'),assets:{}});
+    await store.init();
+    const r=await store.expireRenders({now});
+    assert.deepEqual(r.expired,[oldId]);
+    assert.deepEqual(r.removed.sort(),[oldId+'.mp4',failedId+'.mp4',orphanId+'.mp4'].sort());
+    assert.equal(await prodExists(root,oldId+'.mp4'),false);
+    assert.equal(await prodExists(root,youngId+'.mp4'),true);
+    assert.equal(await prodExists(root,orphanYoungId+'.mp4'),true);
+    const state=await store.state();
+    assert.ok(!state.renders.some(j=>j.id===oldId),'daftar render tidak menampilkan yang sudah terhapus');
+    const young=state.renders.find(j=>j.id===youngId);
+    assert.ok(young,'render 71 jam dipertahankan');
+    assert.equal(Date.parse(young.expiresAt)-Date.parse(young.finishedAt),RESULT_TTL_MS);
+    assert.ok(state.events.some(e=>e.label==='Render film lokal terhapus otomatis (72 jam)'),'riwayat penghapusan tercatat di event proyek');
+    await assert.rejects(store.media(oldId),{code:'RENDER_NOT_FOUND'});
+    // production.json di disk juga sudah tidak memuat entri lama.
+    const saved=JSON.parse(await readFile(join(root,'production.json'),'utf8'));
+    assert.ok(!saved.projects['proj-1'].renders.some(j=>j.id===oldId));
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('production: render inUse (rendering) dilewati sapuan ini, terhapus di sapuan berikutnya setelah selesai + kedaluwarsa',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'ds-autoreset-prod-inuse-'));
+  try{
+    const now=Date.now();
+    const sha256='aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+    const assets={
+      resolveAsset:()=>({id:'a1',sha256}),
+      inspectAsset:async()=>({id:'a1',kind:'image',hasAudio:false,sha256}),
+      localPath:()=>join(root,'src.png'),
+    };
+    // ffmpeg stub: tahan panggilan pertama sampai gate dibuka, lalu tulis
+    // file output palsu (argumen terakhir yang berakhiran .mp4).
+    let gate,release=()=>{};
+    gate=new Promise(res=>{release=res;});
+    let calls=0;
+    const execImpl=async(cmd,args)=>{
+      assert.equal(cmd,'ffmpeg');
+      calls++;
+      if(calls===1)await gate;
+      const out=[...args].reverse().find(a=>typeof a==='string'&&a.endsWith('.mp4'));
+      if(out)await writeFile(out,Buffer.from('fake-mp4'));
+    };
+    const store=createProductionStore({root,workspace:prodWorkspace('proj-1'),assets,execImpl});
+    await store.init();
+    await writeFile(join(root,'src.png'),Buffer.from('x'));
+    const s0=await store.state();
+    await store.review({expectedProjectHash:s0.projectHash,expectedRevision:s0.revision,assetId:'a1',decision:'approved',reviewer:'Tes'});
+    const s1=await store.state();
+    await store.timeline({expectedProjectHash:s1.projectHash,expectedRevision:s1.revision,clips:[{assetId:'a1',start:0,duration:3}]});
+    const s2=await store.state();
+    await store.render({expectedProjectHash:s2.projectHash,expectedRevision:s2.revision});
+    const jobId=(await store.state()).renders[0].id;
+    assert.equal((await store.state()).renders[0].status,'rendering');
+    // Simulasikan output sudah tertulis tapi status belum berbalik ke ready.
+    await prodFile(root,jobId,now-73*HOUR);
+    const first=await store.expireRenders({now});
+    assert.deepEqual(first,{expired:[],removed:[]},'render inUse harus dilewati sapuan ini');
+    assert.equal(await prodExists(root,jobId+'.mp4'),true);
+    release();
+    // Tunggu render selesai (status ready).
+    for(let i=0;i<50;i++){if((await store.state()).renders[0]?.status==='ready')break;await new Promise(r=>setTimeout(r,20));}
+    assert.equal((await store.state()).renders[0].status,'ready');
+    const second=await store.expireRenders({now:now+73*HOUR});
+    assert.deepEqual(second.expired,[jobId]);
+    assert.ok(second.removed.includes(jobId+'.mp4'));
+    assert.equal(await prodExists(root,jobId+'.mp4'),false);
+    assert.ok(!(await store.state()).renders.some(j=>j.id===jobId));
   }finally{await rm(root,{recursive:true,force:true});}
 });
