@@ -154,12 +154,12 @@
     // header): tercatat dari Sync Deposit + pemakaian yang sudah settle.
     if(me)text('credit-admin-balance','Saldo tersedia '+fmt(me.available)+' · Dana ditahan '+fmt(me.held)+' · Terpakai '+fmt(me.spent));
     // Router B Fase 1 (B2): banner "butuh rekonsiliasi" di atas tabel pemakaian.
-    // Aksi tetap di #route-recovery (Kunci API → Provider & Kredit); banner ini
+    // Aksi tetap di #route-recovery (Provider & Kredit); banner ini
     // hanya mengantar ke sana — bukan verifikasi biaya.
     const reconcileBanner=el('admin-reconcile-banner');
     const unknown=videoControl?.unknown||[];
     if(reconcileBanner){reconcileBanner.hidden=!unknown.length;reconcileBanner.replaceChildren();
-      if(unknown.length){const note=document.createElement('span');note.textContent=unknown.length+' job pengirimannya belum jelas — rekonsiliasi di Kunci API → Provider & Kredit, bukan verifikasi biaya di tabel ini.';reconcileBanner.append(note,action('Buka rekonsiliasi',()=>{location.hash='#credentials';setTimeout(()=>el('route-recovery')?.scrollIntoView(),300);}));}}
+      if(unknown.length){const note=document.createElement('span');note.textContent=unknown.length+' job pengirimannya belum jelas — rekonsiliasi di Provider & Kredit, bukan verifikasi biaya di tabel ini.';reconcileBanner.append(note,action(videoText('Buka rekonsiliasi','Open reconciliation'),async()=>{location.hash='#provider-credit';await window.dramasakuVideoControl?.refresh?.();setTimeout(()=>el('route-recovery')?.scrollIntoView(),300);}));}}
     // Router B Fase 1 (butir 3): provider yang dibawa tombol "Tambah saldo
     // provider" dari kartu provider — isi lot-form lalu buka lipatannya.
     if(window.dramasakuPendingLotProvider){const lotProvider=sel('lot-form','provider');if([...lotProvider.options].some(o=>o.value===window.dramasakuPendingLotProvider)){lotProvider.value=window.dramasakuPendingLotProvider;const details=el('lot-details');if(details){details.open=true;details.scrollIntoView();}}window.dramasakuPendingLotProvider=null;}
@@ -167,7 +167,7 @@
     // ACC dan Settle hanya MENGISI form yang sudah ada (fund-form /
     // settle-form) lalu admin mengirimnya manual seperti biasa; tidak ada
     // submit otomatis. Reconcile TIDAK lewat sini — aksinya tetap di
-    // #route-recovery (Kunci API → Provider & Kredit).
+    // #route-recovery (Provider & Kredit).
     if(window.dramasakuProviderCardAction){const act=window.dramasakuProviderCardAction;window.dramasakuProviderCardAction=null;
       if(act.task==='acc'){const f=el('fund-form').elements;const req=d.requests.find(r=>r.status==='requested');const providerLots=(lots||[]).filter(l=>l.provider===act.provider);
         if(req){f.kind.value='topup';f.owner.value=req.owner;f.amount.value=req.amount;f.related.value=req.id;f.reference.value='';const covering=providerLots.find(l=>l.remainingRp>=req.amount);if(covering)f.lot.value=covering.id;f.reference.focus();}
@@ -231,6 +231,11 @@
   el('language-switch')?.addEventListener('change',refresh);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
   setInterval(()=>{if(!document.hidden&&active)refresh();},30000);
+  // Tugas 3: segarkan snapshot rekonsiliasi selagi halaman Provider &
+  // Kredit terlihat — job submission_unknown yang muncul sesudah halaman
+  // dimuat harus terlihat tanpa hard refresh. Refresh-nya dijaga
+  // admin-keys.js (satu promise untuk semua pemanggil bersamaan, R2).
+  setInterval(()=>{if(!document.hidden&&active&&location.hash==='#provider-credit')window.dramasakuVideoControl?.refresh?.();},30000);
   window.dramasakuCredits={
     get enabled(){return active;},
     async session(s){active=s.authenticated&&s.creditEnabled;admin=s.role==='admin'&&s.interfaceMode==='admin';el('credit-balance-link').hidden=!active;if(active)await view();},

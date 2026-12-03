@@ -2,7 +2,7 @@
 let internalState=null,internalTimeline=[],internalAudio=null,internalDirty=false,internalPoll=null,internalSystem=null;
 function studioError(error){
  const code=typeof error==='string'?error:error.message;
- const messages={REFERENCE_FILE_MAX_5MB:'Audio/video maksimal 5 MB per file.',REFERENCE_AUDIO_MAX_5MB:'Total ukuran audio maksimal 5 MB.',REFERENCE_AUDIO_MP3_REQUIRED:'Audio referensi harus MP3.',REFERENCE_AUDIO_TOTAL_DURATION:'Total durasi semua audio maksimal 30 detik.',AUTH_REQUIRED:'Sesi berakhir. Masuk kembali; salin isian yang belum tersimpan.',PROJECT_NOT_SAVED:'Simpan proyek terlebih dahulu.',PROJECT_CHANGED_RELOAD:'Cerita berubah di tab lain. Muat cerita terbaru sebelum menyimpan.',PRODUCTION_CHANGED_RELOAD:'Pekerjaan berubah di tab lain. Klik Periksa Status Lokal lalu ulangi setelah meninjau perubahan.',VIDEO_MODEL_NOT_DOCUMENTED:'Model ini belum punya profil Hubmodel yang didokumentasikan.',VIDEO_MODE_NOT_SUPPORTED:'Mode ini tidak didukung profil model terpilih.',INVALID_PROMPT:'Prompt wajib diisi, maksimal 4.000 karakter.',INVALID_DURATION:'Durasi tidak sesuai batas model.',UNSUPPORTED_RESOLUTION:'Resolusi tidak sesuai kontrak model.',UNEXPECTED_REFERENCES:'Text → Video harus tanpa referensi. Lepaskan referensi atau pilih mode lain.',FIRST_FRAME_REQUIRED:'Lampirkan tepat satu gambar dengan peran First frame.',FIRST_LAST_REQUIRED:'Lampirkan satu First frame dan satu Last frame.',REFERENCE_REQUIRED:'Lampirkan referensi gambar/video sesuai model; audio saja tidak cukup.',REFERENCE_VIDEO_REQUIRED:'Edit video memerlukan tepat satu video referensi.',REF_LIMIT:'Jumlah referensi melebihi batas model.',ASSET_ROLE_MISMATCH:'Peran referensi tidak cocok dengan jenis aset.',REFERENCE_VIDEO_DURATION:'Durasi video referensi tidak sesuai model.',REFERENCE_VIDEO_TOTAL_DURATION:'Total video referensi maksimal 15 detik.',REFERENCE_IMAGE_TOO_SMALL:'Gambar terlalu kecil untuk model ini.',REFERENCE_VIDEO_DIMENSIONS:'Ukuran, rasio, atau frame rate video tidak sesuai model.',REFERENCE_DIMENSIONS:'Dimensi referensi tidak sesuai profil model.',VIDEO_REFERENCE_PUBLIC_HTTPS_REQUIRED:'Gunakan URL HTTPS publik atau ID aset Hubmodel yang valid. Alamat lokal tidak dapat digunakan provider.',VIDEO_REFERENCE_INVALID:'Alamat referensi tidak valid.',MEDIA_UNREADABLE_OR_FFPROBE_MISSING:'Media belum dapat dibaca. Periksa file dan ketersediaan FFprobe di Status Studio.',CLIP_RANGE_INVALID:'Rentang klip tidak valid. Periksa titik mulai dan durasi sumber.',MEDIA_REVIEW_REQUIRED:'Setujui semua gambar, klip, dan audio pada Persetujuan untuk versi cerita ini.',TIMELINE_EMPTY:'Tambahkan dan simpan klip lebih dahulu.',TIMELINE_MAX_300_SECONDS:'Total susunan maksimal 300 detik.',RENDER_BUSY:'Render lokal masih berjalan. Tunggu hasilnya.',PRODUCTION_TEXT_INVALID:'Lengkapi nama peninjau atau teks; periksa batas panjang isian.',PACKAGE_INTEGRITY_INVALID:'Paket rusak atau telah berubah. Minta ekspor ulang dari pengirim.',PACKAGE_MAX_64_MB:'Total media paket melebihi 64 MB.',PACKAGE_ASSET_INTEGRITY:'Ukuran atau checksum media paket tidak sesuai.'};
+ const messages={REFERENCE_FILE_MAX_5MB:'Audio/video maksimal 5 MB per file.',REFERENCE_AUDIO_MAX_5MB:'Total ukuran audio maksimal 5 MB.',REFERENCE_AUDIO_MP3_REQUIRED:'Audio referensi harus MP3.',REFERENCE_AUDIO_TOTAL_DURATION:'Total durasi semua audio maksimal 30 detik.',AUTH_REQUIRED:'Sesi berakhir. Masuk kembali; salin isian yang belum tersimpan.',PROJECT_NOT_SAVED:'Simpan proyek terlebih dahulu.',PROJECT_CHANGED_RELOAD:'Cerita berubah di tab lain. Muat cerita terbaru sebelum menyimpan.',PRODUCTION_CHANGED_RELOAD:'Pekerjaan berubah di tab lain. Klik Periksa Status Lokal lalu ulangi setelah meninjau perubahan.',VIDEO_MODEL_NOT_DOCUMENTED:'Model ini belum punya profil Hubmodel yang didokumentasikan.',VIDEO_MODE_NOT_SUPPORTED:'Mode ini tidak didukung profil model terpilih.',INVALID_PROMPT:'Prompt wajib diisi, maksimal 4.000 karakter.',INVALID_DURATION:'Durasi tidak sesuai batas model.',UNSUPPORTED_RESOLUTION:'Resolusi tidak sesuai kontrak model.',UNEXPECTED_REFERENCES:'Text → Video harus tanpa referensi. Lepaskan referensi atau pilih mode lain.',FIRST_FRAME_REQUIRED:'Lampirkan tepat satu gambar dengan peran First frame.',FIRST_LAST_REQUIRED:'Lampirkan satu First frame dan satu Last frame.',REFERENCE_REQUIRED:'Lampirkan referensi gambar/video sesuai model; audio saja tidak cukup.',REFERENCE_VIDEO_REQUIRED:'Edit video memerlukan tepat satu video referensi.',REF_LIMIT:'Jumlah referensi melebihi batas model.',ASSET_ROLE_MISMATCH:'Peran referensi tidak cocok dengan jenis aset.',REFERENCE_VIDEO_DURATION:'Durasi video referensi tidak sesuai model.',REFERENCE_VIDEO_TOTAL_DURATION:'Total video referensi maksimal 15 detik.',REFERENCE_IMAGE_TOO_SMALL:'Gambar terlalu kecil untuk model ini.',REFERENCE_VIDEO_DIMENSIONS:'Ukuran, rasio, atau frame rate video tidak sesuai model.',REFERENCE_DIMENSIONS:'Dimensi referensi tidak sesuai profil model.',VIDEO_REFERENCE_PUBLIC_HTTPS_REQUIRED:'Gunakan URL HTTPS publik atau ID aset Hubmodel yang valid. Alamat lokal tidak dapat digunakan provider.',VIDEO_REFERENCE_INVALID:'Alamat referensi tidak valid.',MEDIA_UNREADABLE_OR_FFPROBE_MISSING:'Media belum dapat dibaca. Periksa file dan ketersediaan FFprobe di Status Studio.',CLIP_RANGE_INVALID:'Rentang klip tidak valid. Periksa titik mulai dan durasi sumber.',MEDIA_REVIEW_REQUIRED:'Setujui semua gambar, klip, dan audio pada Review Karya untuk versi cerita ini.',TIMELINE_EMPTY:'Tambahkan dan simpan klip lebih dahulu.',TIMELINE_MAX_300_SECONDS:'Total susunan maksimal 300 detik.',RENDER_BUSY:'Render lokal masih berjalan. Tunggu hasilnya.',PRODUCTION_TEXT_INVALID:'Lengkapi nama peninjau atau teks; periksa batas panjang isian.',PACKAGE_INTEGRITY_INVALID:'Paket rusak atau telah berubah. Minta ekspor ulang dari pengirim.',PACKAGE_MAX_64_MB:'Total media paket melebihi 64 MB.',PACKAGE_ASSET_INTEGRITY:'Ukuran atau checksum media paket tidak sesuai.'};
  return messages[code]||`Belum berhasil: ${code}`;
 }
 const internalNode=(tag,text,className)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el;};
@@ -147,7 +147,7 @@ function filmRenderHint(){
   const asset=sdAssets.find(a=>a.id===id);
   return !asset||!internalState.reviews.some(r=>r.assetId===id&&r.sha256===asset.sha256&&r.projectHash===internalState.projectHash&&r.decision==='approved');
  });
- if(pending.length)return 'Tinjau '+pending.length+' aset pada menu Persetujuan.';
+ if(pending.length)return 'Tinjau '+pending.length+' aset pada menu Review Karya.';
  if(!internalSystem)return 'Memeriksa alat render lokal…';
  const missing=internalSystem.tools.filter(tool=>!tool.available);
  if(missing.length)return 'Periksa Status Sistem untuk '+missing.map(tool=>tool.detail||tool.name).join(', ')+'.';
@@ -157,10 +157,34 @@ function internalRenderReadiness(){
  const hint=filmRenderHint();
  $('film-generate').disabled=!!hint;
  $('film-readiness').textContent=hint||'Siap merender MP4 di perangkat ini.';
+ // Gate 3 (Tugas 5.4): Siapkan Paket hanya bila semua klip susunan sudah
+ // direview QC — mengikuti aturan Gate 2 filmRenderHint() SAJA (bukan
+ // alasan lain: proyek belum disimpan / render berjalan / alat hilang
+ // tidak memblokir paket; klik tetap menampilkan peringatan bila ada
+ // klip yang belum direview).
+ const pending=internalQcPendingIds();
+ const pkg=$('wf-package');
+ if(pkg)pkg.disabled=pending.length>0;
+ const pkgStatus=$('wf-package-status');
+ if(pkgStatus)pkgStatus.textContent=pending.length?internalQcPendingMessage(pending.length):'';
 }
+// Gate 2 (Tugas 5.4): aset disetujui QC bila ada review dengan assetId +
+// sha256 + projectHash yang sama + decision 'approved' — aturan yang sama
+// dengan pemeriksaan pending di filmRenderHint() (fungsi itu tidak diubah).
+function internalIsQcApproved(assetId){
+ const asset=sdAssets.find(a=>a.id===assetId);
+ return !!asset&&internalState?.reviews.some(r=>r.assetId===assetId&&r.sha256===asset.sha256&&r.projectHash===internalState.projectHash&&r.decision==='approved');
+}
+function internalQcPendingIds(){
+ const ids=new Set(internalTimeline.map(clip=>clip.assetId));
+ if(internalAudio)ids.add(internalAudio);
+ return [...ids].filter(id=>!internalIsQcApproved(id));
+}
+function internalQcPendingMessage(n){return videoText('Ada '+n+' klip belum direview QC — tinjau dulu di Review Karya.','There are '+n+' clips not QC-reviewed yet — review them in Work Review first.');}
 function internalPaintTimeline(){
  const list=$('film-timeline');list.replaceChildren();
  internalTimeline.forEach((c,i)=>{const a=sdAssets.find(a=>a.id===c.assetId),row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',`${i+1}. ${a?.name||'Media tidak ditemukan'} · ${c.start}–${Math.round((c.start+c.duration)*10)/10} detik`));
+  if(!internalIsQcApproved(c.assetId))row.append(internalNode('span',videoText('Belum direview QC','Not QC-reviewed yet'),'qc-pending'));
   const move=d=>{if(i+d<0||i+d>=internalTimeline.length)return;[internalTimeline[i],internalTimeline[i+d]]=[internalTimeline[i+d],internalTimeline[i]];internalDirty=true;internalPaintTimeline();};
   row.append(internalButton('Naik',()=>move(-1)),internalButton('Turun',()=>move(1)),internalButton('Keluarkan',()=>{internalTimeline.splice(i,1);internalDirty=true;internalPaintTimeline();}));list.append(row);
  });
@@ -212,6 +236,7 @@ function internalPaintHistory(){
   if((filter&&filter!==group)||!matches(label+' '+job.model+' '+(job.providerTaskId||'')))continue;
   const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',label));
   if(job.createdAt)row.append(internalNode('small',new Date(job.createdAt).toLocaleString()));
+  if(group==='ready'&&!internalIsQcApproved(job.assetId))row.append(internalNode('span',videoText('Belum direview QC','Not QC-reviewed yet'),'qc-pending'));
   if(group==='ready')row.append(internalButton('Lihat hasil',()=>{openView('video-studio');sdShowPlayer(job);}));
   jobs.append(row);
  }
@@ -262,7 +287,28 @@ $('film-save').onclick=async()=>{const saved=await internalChange('timeline',{cl
 $('film-generate').onclick=async()=>{if(internalDirty){$('film-status').textContent='Simpan susunan terbaru sebelum render.';return;}if(!internalSystem?.tools.every(t=>t.available)){openView('audit');await internalReadiness();return;}await internalChange('render',{},'film-status');};
 $('studio-status-refresh').onclick=async()=>{try{await internalReadiness();await internalReload();}catch(e){$('studio-status-message').textContent=studioError(e);}};
 $('studio-logout').onclick=async()=>{if(!confirm('Keluar dari sesi lokal? Simpan isian terlebih dahulu.'))return;await api('/api/logout',{method:'POST',body:{}});location.reload();};
-$('team-export').onclick=async()=>{try{const r=await fetch('/api/project-package/export',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error((await r.json()).error);const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='dramasaku-project.studio.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('team-status').textContent='Paket tim diunduh. API key, task provider, dan alamat referensi provider tidak disertakan.';const skipped=Number(r.headers.get('x-skipped-video-drafts'));if(skipped)$('team-status').textContent+=' '+skipped+' draf video dengan lampiran hilang hanya tersedia di riwayat lokal.';}catch(e){$('team-status').textContent=studioError(e);}};
+// Gate 3 (Tugas 5.4): ekspor paket tim — dipakai #team-export dan
+// #wf-package (Siapkan Paket). Pesan sukses sama seperti team-export.
+async function internalExportPackage(statusEl){
+ try{
+  const r=await fetch('/api/project-package/export',{credentials:'same-origin',cache:'no-store'});
+  if(!r.ok)throw Error((await r.json()).error);
+  const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');
+  a.href=url;a.download='dramasaku-project.studio.json';document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  statusEl.textContent='Paket tim diunduh. API key, task provider, dan alamat referensi provider tidak disertakan.';
+  const skipped=Number(r.headers.get('x-skipped-video-drafts'));
+  if(skipped)statusEl.textContent+=' '+skipped+' draf video dengan lampiran hilang hanya tersedia di riwayat lokal.';
+ }catch(e){statusEl.textContent=studioError(e);}
+}
+$('team-export').onclick=()=>internalExportPackage($('team-status'));
+$('wf-package').onclick=async()=>{
+ // Peringatan saat klik (cadangan bila tombol sempat aktif saat ada klip
+ // belum direview): jangan ekspor sebelum semua klip direview QC.
+ const pending=internalQcPendingIds();
+ if(pending.length){$('wf-package-status').textContent=internalQcPendingMessage(pending.length);return;}
+ await internalExportPackage($('wf-package-status'));
+};
 $('team-import').onclick=()=>$('team-file').click();
 $('team-file').onchange=async()=>{const f=$('team-file').files?.[0];if(!f)return;try{if(f.size>94_000_000)throw Error('PACKAGE_LIMIT');const bundle=JSON.parse(await f.text()),preview=await api('/api/project-package/preview',{method:'POST',body:bundle}),current=await api('/api/workspace'),state=await api('/api/production');
  if(!confirm(`Impor proyek “${preview.projectName}” dengan ${preview.assets} media, ${preview.videoDrafts} draf video, dan ${preview.voiceDrafts} draf suara? Proyek aktif diganti; paket cadangan dibuat. Isian yang belum disimpan akan hilang. Review perlu dikonfirmasi ulang.`))return;

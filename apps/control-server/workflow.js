@@ -68,7 +68,12 @@
     },
     loadBusy = false,
     conflict = false,
-    docText = "";
+    docText = "",
+    // One Gate (Tugas 5.3): panel Gerbang Generate yang sama seperti Buat
+    // Video, di atas tombol Generate SATU clip. Controller bertahan di
+    // closure luar karena final() membangun ulang DOM tiap render.
+    wfGatePanel = null,
+    wfGateBlocked = false;
   function status(s) {
     const el = q("#wf-status");
     if (el) el.textContent = s;
@@ -1289,7 +1294,7 @@
           ) +
           '</select><label for="wf-vmode">Mode</label><select id="wf-vmode"></select><label for="wf-vratio">Rasio sumber provider</label><select id="wf-vratio"></select><label for="wf-vres">Resolusi provider</label><select id="wf-vres"></select><label class="wf-check"><input type="checkbox" id="wf-vaudio" ' +
           (settings.generateAudio ? "checked" : "") +
-          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
+          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><div id="wf-gate" class="panel-inner"></div><button type="button" id="wf-send" ' +
           (!record.approvalValid || clip.issues.length ? "disabled" : "") +
           ">Generate SATU clip · berbayar</button></details>") +
       '<h3>Hasil dari Workflow</h3><div id="wf-results">' +
@@ -1384,7 +1389,7 @@
       q("#wf-provider-note").textContent =
         issues.join(" ") ||
         "Pengaturan disiapkan. Cek lokal memvalidasi kontrak dan URL lampiran tanpa generate.";
-      q("#wf-send").disabled = !record.approvalValid || issues.length > 0;
+      q("#wf-send").disabled = wfGateBlocked || !record.approvalValid || issues.length > 0;
     }
     q("#wf-finalshot").onchange = () => {
       selectedShot = q("#wf-finalshot").value;
@@ -1448,6 +1453,41 @@
     q("#wf-vaudio").onchange = () =>
       (settings.generateAudio = q("#wf-vaudio").checked);
     providerNote();
+    // One Gate (Tugas 5.3): panel yang sama seperti Buat Video, di atas
+    // tombol Generate SATU clip. final() membangun ulang DOM tiap render —
+    // controller bertahan di closure luar; update() panel membangun ulang
+    // ke kontainer baru bila kontainer berubah. Tanpa skrip panel, tombol
+    // mengikuti providerNote() saja (guard window).
+    if (
+      !wfGatePanel &&
+      typeof window !== "undefined" &&
+      window.dramasakuVideoGatePanel &&
+      q("#wf-gate")
+    ) {
+      wfGatePanel = window.dramasakuVideoGatePanel.create({
+        idPrefix: "wf",
+        source: "workflow",
+        getContainer: () => q("#wf-gate"),
+        getInput: () => {
+          const c = currentClip();
+          return c ? inputFor(c) : null;
+        },
+        preview: (input) =>
+          api("/api/video/preview", { method: "POST", body: input }),
+        focusEls: {
+          prompt: () => q("#wf-operator-note"),
+          model: () => q("#wf-vmodel"),
+          duration: () => q("#wf-finalclip"),
+        },
+        onBlockedChange: (blocked) => {
+          wfGateBlocked = blocked;
+          providerNote();
+        },
+      });
+      wfGatePanel.refresh(true);
+    } else if (wfGatePanel) {
+      wfGatePanel.refresh();
+    }
     q("#wf-checkclip").onclick = () =>
       run(async () => {
         const c = currentClip();

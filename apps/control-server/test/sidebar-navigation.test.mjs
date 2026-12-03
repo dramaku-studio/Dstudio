@@ -12,8 +12,11 @@ import vm from 'node:vm';
 // baca sumber sebagai teks + evaluasi dengan stub minimal, tanpa DOM asli.
 const appSrc=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const keysSrc=await readFile(new URL('../admin-keys.js',import.meta.url),'utf8');
+const uiSrc=await readFile(new URL('../ui.html',import.meta.url),'utf8');
+const internalSrc=await readFile(new URL('../internal.js',import.meta.url),'utf8');
+const i18nSrc=await readFile(new URL('../i18n.js',import.meta.url),'utf8');
 
-const VIEWS=['overview','projects','storyboard','image-studio','video-studio','motion-studio','voice-studio','film-studio','workflow','approvals','assets','history','help','credentials','team-password','audit'];
+const VIEWS=['overview','projects','storyboard','image-studio','video-studio','motion-studio','voice-studio','film-studio','workflow','approvals','assets','history','help','credentials','provider-credit','team-password','audit'];
 
 function makeClassList(){
  const set=new Set();
@@ -123,4 +126,64 @@ test('admin-keys.js keyPoolsLoad jalan tanpa pool-provider-field dan pool-rule-t
  assert.doesNotThrow(()=>vm.runInNewContext(keysSrc,sandbox));
  assert.equal(typeof sandbox.keyPoolsLoad,'function');
  await assert.doesNotReject(()=>sandbox.keyPoolsLoad());
+});
+
+// Tugas 1 (spec 3 Des 2026) — menu "Persetujuan" menjadi "Review Karya".
+// Isi halaman review tidak berubah; ID/hash/data-view "approvals" tetap
+// (deep link lama tetap jalan). Pola asersi teks sumber seperti tes di atas.
+test('Tugas 1: menu "Persetujuan" menjadi "Review Karya", isi review tidak berubah',()=>{
+ // Sidebar: tautan #approvals berlabel "Review Karya", bukan "Persetujuan".
+ assert.match(uiSrc,/data-view="approvals"[^>]*>✓\s+Review Karya</);
+ assert.doesNotMatch(uiSrc,/data-view="approvals"[^>]*>✓\s+Persetujuan</);
+ // Judul halaman: <h2>Review Karya</h2>; judul lama hilang.
+ assert.match(uiSrc,/<h2>Review Karya<\/h2>/);
+ assert.doesNotMatch(uiSrc,/<h2>Persetujuan Karya<\/h2>/);
+ // Kalimat isi review SENGAJA dipertahankan (artinya persetujuan aset).
+ assert.match(uiSrc,/Persetujuan berlaku untuk aset dan versi cerita saat ini\./);
+ // pageMeta: judul halaman dari navigate() menjadi "Review Karya".
+ assert.match(appSrc,/'approvals':\['Review Karya','Tinjau hasil sebelum melanjutkan\.'\]/);
+ assert.doesNotMatch(appSrc,/'approvals':\['Persetujuan Karya'/);
+ // Pesan filmRenderHint() dan MEDIA_REVIEW_REQUIRED merujuk halaman baru.
+ assert.match(internalSrc,/pada menu Review Karya\./);
+ assert.doesNotMatch(internalSrc,/pada menu Persetujuan\./);
+ assert.match(internalSrc,/pada Review Karya untuk versi cerita ini\./);
+ // i18n: pasangan baru untuk label menu + judul; pasangan lama hilang.
+ assert.match(i18nSrc,/\['Review Karya','Work Review'\]/);
+ assert.match(i18nSrc,/\['✓\s+Review Karya','✓\s+Work Review'\]/);
+ assert.doesNotMatch(i18nSrc,/\['Persetujuan','Approvals'\]/);
+ assert.doesNotMatch(i18nSrc,/\['✓\s+Persetujuan','✓\s+Approvals'\]/);
+ // ID, hash, dan data-view TIDAK berubah — deep link lama tetap jalan.
+ assert.match(uiSrc,/id="approvals"/);
+ assert.match(uiSrc,/href="#approvals"/);
+});
+
+// Tugas 2 (spec 3 Des 2026) — "Provider & Kredit" jadi menu sendiri.
+// #video-central pindah dari #credentials ke halaman #provider-credit;
+// semua ID di dalamnya tetap, logika tidak berubah.
+test('Tugas 2: sidebar "Provider & Kredit" dan pageMeta halaman baru',()=>{
+ // Entri baru di antara Kunci API dan Pengelolaan Kredit.
+ const cred=uiSrc.indexOf('data-view="credentials"');
+ const prov=uiSrc.indexOf('data-view="provider-credit"');
+ const creditAdmin=uiSrc.indexOf('data-view="credit-admin"');
+ assert.ok(cred>-1&&prov>cred&&creditAdmin>prov);
+ assert.match(uiSrc,/data-view="provider-credit"[^>]*>Provider &amp; Kredit</);
+ // Halaman baru: section view + #video-central di dalamnya.
+ assert.match(uiSrc,/<section class="panel view-section" id="provider-credit">/);
+ // pageMeta: judul halaman dari navigate().
+ assert.match(appSrc,/'provider-credit':\['Provider & Kredit','Route, kartu provider, dan rekonsiliasi\.'\]/);
+ // i18n: pasangan baru; judul lama "Pemakaian dan rekonsiliasi" hilang.
+ assert.match(i18nSrc,/\['Provider & Kredit','Provider & Credit'\]/);
+ assert.match(i18nSrc,/\['Pemakaian dan verifikasi biaya','Usage and cost verification'\]/);
+ assert.match(uiSrc,/<h3>Pemakaian dan verifikasi biaya<\/h3>/);
+ assert.doesNotMatch(uiSrc,/<h3>Pemakaian dan rekonsiliasi<\/h3>/);
+});
+
+test('app.js dievaluasi: navigate("provider-credit") membuka halaman baru',()=>{
+ const {sandbox,els,sections,winListeners,windowStub}=buildSandbox(new Set(['sd-provider']));
+ assert.doesNotThrow(()=>vm.runInNewContext(appSrc,sandbox));
+ windowStub.location.hash='#provider-credit';
+ for(const fn of winListeners.hashchange)fn();
+ assert.equal(sectionById(sections,'provider-credit').classList.contains('is-active'),true);
+ assert.equal(sectionById(sections,'credentials').classList.contains('is-active'),false);
+ assert.equal(els.get('page-title').textContent,'Provider & Kredit');
 });

@@ -31,6 +31,30 @@ window.addEventListener('DOMContentLoaded',()=>refresh().catch(e=>notify(`Studio
 // Seedance generation composer. Browser never sees API secrets; all validation is server-side.
 let sdCatalog=null,sdAssets=[],sdChosen=[],sdLiveConfiguration=null;
 function sdText(id,text){$(id).textContent=text;}
+// One Gate panel (Tugas 5.2): satu komponen Gerbang Generate di atas tombol
+// Hasilkan. videoGateBlocked = hasil terakhir panel (true = ada cek merah /
+// masih diperiksa); tombol akhir = !sdCanGenerate() ATAU panel memblokir.
+// Panel dipasang malas (lazy) dari sdRevise()/sdRenderLiveJobs() karena
+// video-gate-panel.js dimuat SETELAH app.js di ui.html. Blok ini sengaja
+// di sini (setelah sdText) agar ikut dalam slice app.js yang dipakai tes
+// seedance-controls / video-mentions; tanpa skrip panel (tes vm) mount
+// berhenti di guard window dan tombol mengikuti sdCanGenerate saja.
+let videoGatePanel=null,videoGateBlocked=false;
+function sdApplyLiveButton(){const b=$('sd-live');if(b)b.disabled=!sdCanGenerate(sdLiveConfiguration)||videoGateBlocked;}
+function mountVideoGatePanel(){
+ if(videoGatePanel||typeof window==='undefined'||!window.dramasakuVideoGatePanel||!$('video-gate'))return;
+ videoGatePanel=window.dramasakuVideoGatePanel.create({
+  idPrefix:'video',source:'video',
+  getContainer:()=>$('video-gate'),
+  getBadge:()=>$('video-gate-badge'),
+  getInput:()=>sdInput(),
+  preview:(input)=>api('/api/video/preview',{method:'POST',body:input}),
+  getStatus:()=>sdLiveConfiguration,
+  focusEls:{prompt:()=>$('sd-prompt'),model:()=>$('sd-model'),duration:()=>$('sd-duration')},
+  onBlockedChange:(blocked)=>{videoGateBlocked=blocked;sdApplyLiveButton();},
+ });
+ videoGatePanel.refresh(true);
+}
 function sdOptions(id,items,value){const el=$(id);const prev=value??el.value;el.replaceChildren();items.forEach(item=>{const o=document.createElement('option');o.value=typeof item==='string'?item:item.id;o.textContent=typeof item==='string'?item:item.label;if(typeof item==='object'){o.disabled=Boolean(item.disabled);if(item.title)o.title=item.title;}el.append(o);});const choices=[...el.options].filter(o=>!o.disabled);if(choices.some(o=>o.value===prev))el.value=prev;else if(choices.length)el.value=choices[0].value;}
 function sdCurrent(){
  const model=sdCatalog?.models.find(m=>m.id===$('sd-model').value);
@@ -119,7 +143,7 @@ function sdRevise(){const model=sdCurrent();if(!model)return;
  $('sd-watermark').disabled=!model.supportsWatermark;if(!model.supportsWatermark)$('sd-watermark').checked=false;
  sdText('sd-modelhint','Pilih format dan lampirkan referensi yang diperlukan.');
  $('sd-reference-section').hidden=mode==='text_to_video'&&!sdChosen.length;
- sdRenderAssets();$('sd-live').disabled=!sdCanGenerate(sdLiveConfiguration);
+ sdRenderAssets();mountVideoGatePanel();videoGatePanel?.refresh();sdApplyLiveButton();
 }
 const sdReferenceEdits=new Map(),sdReferenceWrites=new Map();
 const sdRoles={image:[['first_frame','First frame'],['last_frame','Last frame'],['reference_image','Reference image']],video:[['reference_video','Reference video']],audio:[['reference_audio','Reference audio']]};
@@ -287,9 +311,13 @@ function showEngineState(live){
  const connected=live?.enabled&&live.configured&&(live.credentialVerified||live.capabilityVerified);
  const label=connected?'Engine Hubmodel terhubung':states[live?.activationState]||(live?.autoActivation===false?'Mode video offline':'Status Hubmodel belum dapat diperiksa');
  sdText('engine-state',label);
- const count=live?.availableModels?.length||0;
+ // Banner: hitung profil katalog yang cocok saja — pseudo-model
+ // 'dramasaku-seedance-2.5' (pilihan Otomatis) bukan profil katalog,
+ // jadi tidak dihitung; ditampilkan terpisah lewat #engine-auto-note.
+ const count=(live?.availableModels||[]).filter(id=>id!=='dramasaku-seedance-2.5').length;
  sdText('engine-model-count',String(count));
  $('engine-matches').hidden=!connected||!count;
+ $('engine-auto-note').hidden=!live?.automaticFormat;
  sdText('engine-hint',connected?'Generate memerlukan konfirmasi biaya.':'Uji Mode Lokal tanpa biaya.');
 }
 async function sdLiveStatus(){
@@ -416,7 +444,7 @@ async function sdUploadAttachments(input){
   sdAttachAsset(asset);
  }sdText('sd-upload-status','Lampiran siap. Tag otomatis tersedia; isi URL publik aset untuk live.');
  }catch(e){sdText('sd-upload-status',studioError(e));}
- finally{input.value='';sdUploading=false;sdRenderLibrary();$('sd-upload').disabled=false;$('sd-audio-upload').disabled=false;$('sd-video-upload').disabled=false;$('sd-live').disabled=!sdCanGenerate(sdLiveConfiguration);}
+ finally{input.value='';sdUploading=false;sdRenderLibrary();$('sd-upload').disabled=false;$('sd-audio-upload').disabled=false;$('sd-video-upload').disabled=false;sdApplyLiveButton();}
 }
 $('sd-upload').addEventListener('change',()=>sdUploadAttachments($('sd-upload')));
 $('sd-audio-upload').addEventListener('change',()=>sdUploadAttachments($('sd-audio-upload')));
@@ -480,7 +508,7 @@ function sdShowPlayer(job){
 async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  const data=await sdLiveStatus(),previous=sdLiveConfiguration;sdLiveConfiguration=data;
  if(selectAvailableModel||!previous||sdFormatSignature(data)!==sdFormatSignature(previous))sdSyncFormats(data);
- $('sd-live').disabled=!sdCanGenerate(data);
+ mountVideoGatePanel();videoGatePanel?.refresh();sdApplyLiveButton();
  const account=$('sd-import-account'),selected=account.value;account.replaceChildren();
  const options=data.availableAccounts||[];
  const recovery=$('sd-video-recovery');recovery.hidden=!data.readOnlyEnabled&&!options.length;
@@ -533,9 +561,10 @@ const pageMeta={
  'voice-studio':['Studio Suara','Impor dan kelola audio lokal.'],
  'film-studio':['Studio Film','Tinjau dan lihat hasil video.'],
  'workflow':['Alur Produksi','Ikuti tahap pembuatan karya.'],
- 'approvals':['Persetujuan Karya','Tinjau hasil sebelum melanjutkan.'],
+ 'approvals':['Review Karya','Tinjau hasil sebelum melanjutkan.'],
  'history':['Riwayat Karya','Lihat aktivitas dan draf terbaru.'],
  'credentials':['Pengaturan Kunci API','Kelola layanan AI untuk tim.'],
+ 'provider-credit':['Provider & Kredit','Route, kartu provider, dan rekonsiliasi.'],
  'audit':['Status Studio','Lihat fitur yang siap digunakan.'],
  'assets':['Aset','Kelola media lokal untuk produksi.'],
  'team-password':['Ganti Password','Kelola password tim pada perangkat ini.'],

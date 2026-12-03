@@ -114,6 +114,57 @@ const feedbackMessages = {
     "Pengaturan tidak cocok dengan kontrak model.",
     "These settings are incompatible with the model.",
   ],
+  // Kode gerbang One Gate (Tugas 5.1) — tanpa entri ini videoMessage()
+  // mengembalikan kode mentahnya, dan panel Gerbang menampilkan kode,
+  // bukan alasan Bahasa Indonesia.
+  VIDEO_SOURCE_INVALID: [
+    "Sumber permintaan video tidak dikenal.",
+    "Unknown video request source.",
+  ],
+  VIDEO_VIDEO_DISABLED: [
+    "Video belum diaktifkan. Jalankan konsol dengan STUDIO_OFFLINE=0.",
+    "Video is not enabled. Start the console with STUDIO_OFFLINE=0.",
+  ],
+  VIDEO_MODEL_PROFILE_UNVERIFIED: [
+    "Profil model belum terverifikasi. Jalankan Periksa Koneksi.",
+    "The model profile is not verified. Run Check Connection.",
+  ],
+  VIDEO_COST_CONSENT_REQUIRED: [
+    "Konfirmasi biaya diperlukan sebelum generate.",
+    "Cost confirmation is required before generating.",
+  ],
+  VIDEO_ACTION_INVALID: [
+    "Permintaan tidak valid. Muat ulang halaman lalu ulangi.",
+    "Invalid request. Reload the page and try again.",
+  ],
+  VIDEO_MODEL_NOT_DOCUMENTED: [
+    "Model ini belum punya profil Hubmodel yang didokumentasikan.",
+    "This model has no documented Hubmodel profile.",
+  ],
+  INVALID_PROMPT: [
+    "Prompt wajib diisi, maksimal 20.000 karakter.",
+    "The prompt is required, max 20,000 characters.",
+  ],
+  REF_LIMIT: [
+    "Jumlah referensi melebihi batas model.",
+    "Too many references for this model.",
+  ],
+  VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE: [
+    "Lampiran lokal butuh URL publik. Kosongkan kolom URL publik aset — staging dibuat otomatis.",
+    "Local attachments need a public URL. Leave the asset public-URL field empty — staging is created automatically.",
+  ],
+  VIDEO_HISTORY_FULL: [
+    "Riwayat video penuh. Hubungi admin.",
+    "Video history is full. Contact the admin.",
+  ],
+  VIDEO_DUPLICATE_JOB: [
+    "Video yang sama sedang dibuat. Tunggu selesai atau ubah input.",
+    "The same video is already being generated. Wait for it or change the input.",
+  ],
+  CREDIT_INSUFFICIENT: [
+    "Saldo operator tidak cukup. Isi lewat Pengelolaan Kredit → Alokasi tim.",
+    "Operator balance is insufficient. Top up via Credit Management → Team allocation.",
+  ],
 };
 function videoMessage(code) {
   return feedbackMessages[code] ? videoText(...feedbackMessages[code]) : code;

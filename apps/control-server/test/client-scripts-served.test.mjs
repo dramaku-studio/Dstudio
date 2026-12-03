@@ -29,6 +29,7 @@ const POST_AUTH = new Set([
   "/provider-cards.mjs",
   "/credits.js",
   "/video-control-client.js",
+  "/video-gate-panel.js",
 ]);
 
 async function clientScripts() {

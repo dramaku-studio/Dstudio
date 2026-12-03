@@ -22,6 +22,8 @@ const ui=await readFile(new URL('../ui.html',import.meta.url),'utf8');
 const app=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const serverSrc=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
 const creditsSrc=await readFile(new URL('../credits.js',import.meta.url),'utf8');
+const providerCardsSrc=await readFile(new URL('../provider-cards.mjs',import.meta.url),'utf8');
+const i18nSrc=await readFile(new URL('../i18n.js',import.meta.url),'utf8');
 
 const REQUIRED_IDS=['credit-admin','credit-admin-balance','route-form','route-id','route-mode','route-manual','route-enabled','route-auto-approve','route-models','route-limit','route-priority','route-quote','route-credit','route-message','route-reconcile-banner','route-refresh','route-sync','route-add-lot','route-jobs','route-recovery','credit-balance-link','credits-refresh','credit-admin-msg','admin-requests','fund-form','admin-reconcile-banner','admin-usage','settle-form','lot-details','lot-form','admin-lots','rate-form','admin-rates','admin-funds'];
 
@@ -255,4 +257,94 @@ test("regresi TDZ lots: aksi ACC kartu provider tidak boleh mati sebelum deklara
   assert.equal(selectFor("related").value, "req1", "fund-form harus terisi ID permintaan ACC");
   assert.ok(els.get("admin-lots").children.length > 0, "tabel admin-lots tidak terisi setelah aksi ACC");
   assert.equal(windowStub.dramasakuProviderCardAction, null, "aksi kartu provider harus dikonsumsi sekali jalan");
+});
+
+// Tugas 2 (spec 3 Des 2026) — "Provider & Kredit" jadi menu sendiri:
+// #video-central pindah dari #credentials ke halaman #provider-credit.
+// Semua ID di dalamnya tetap; logika tidak berubah.
+test('Tugas 2: #video-central di dalam halaman #provider-credit, bukan di #credentials',()=>{
+ assert.ok(ui.includes('data-view="provider-credit"'),'tautan nav Provider & Kredit hilang');
+ const credentials=ui.indexOf('id="credentials"');
+ const providerCredit=ui.indexOf('id="provider-credit"');
+ const central=ui.indexOf('id="video-central"');
+ const centralClose=ui.indexOf('</section>',central);
+ const listHead=ui.indexOf('Daftar Kunci Tersimpan');
+ assert.ok(credentials>-1&&credentials<providerCredit,'#provider-credit harus sesudah #credentials');
+ assert.ok(providerCredit>-1&&providerCredit<central,'#video-central harus di dalam #provider-credit');
+ assert.ok(central>listHead,'#video-central tidak lagi di dalam #credentials');
+ // Semua isi lama #video-central tetap di dalamnya (bukan dipindah terpisah).
+ for(const id of ['route-form','route-reconcile-banner','provider-tasks','provider-cards','route-jobs','route-recovery']){
+  const idx=ui.indexOf(`id="${id}"`);
+  assert.ok(idx>central&&idx<centralClose,`#${id} harus tetap di dalam #video-central`);
+ }
+ // Kunci API tinggal berisi form key + daftar key.
+ for(const id of ['keypool-form','pool-list']){
+  const idx=ui.indexOf(`id="${id}"`);
+  assert.ok(idx>credentials&&idx<providerCredit,`#${id} harus tetap di dalam #credentials`);
+ }
+ // Tombol "Buka rekonsiliasi" dari Pengelolaan Kredit mendarat di halaman baru.
+ assert.match(creditsSrc,/location\.hash='#provider-credit'/,'Buka rekonsiliasi harus ke #provider-credit');
+ assert.doesNotMatch(creditsSrc,/location\.hash='#credentials'/,'Buka rekonsiliasi tidak boleh lagi ke #credentials');
+ // Judul seksi settle sudah benar.
+ assert.ok(ui.includes('<h3>Pemakaian dan verifikasi biaya</h3>'));
+ assert.ok(!ui.includes('<h3>Pemakaian dan rekonsiliasi</h3>'));
+});
+
+// Tugas 4 (spec 3 Des 2026) — label autoApprove + banner: label checkbox
+// route menyatakan tepat apa yang disetujui (permintaan top-up, bukan
+// generate); kartu provider memakai kata yang sama; banner menjelaskan
+// hitungannya sendiri ("2 profil cocok + Otomatis").
+test('Tugas 4: label autoApprove + banner — teks baru, label lama hilang',()=>{
+ assert.ok(ui.includes('Setujui otomatis permintaan top-up (maks. Rp50.000)'),'label checkbox route harus menyebut permintaan top-up');
+ assert.ok(ui.includes('Generate tetap minta konfirmasi biaya tiap kali.'),'sub-teks harus menyatakan generate tetap minta konfirmasi');
+ assert.doesNotMatch(ui,/Persetujuan otomatis \(saldo langsung aktif/,'label lama tidak boleh ada di ui.html');
+ assert.ok(providerCardsSrc.includes('Top-up otomatis: '),'kartu provider harus menyebut Top-up otomatis');
+ assert.doesNotMatch(providerCardsSrc,/Persetujuan otomatis/,'label lama tidak boleh ada di provider-cards.mjs');
+ assert.ok(ui.includes('<span id="engine-auto-note"'),'banner harus punya note + Otomatis');
+ assert.ok(ui.includes('profil cocok'),'banner harus menyebut profil cocok');
+ assert.doesNotMatch(ui,/model video didukung/,'teks banner lama tidak boleh ada');
+ // Pasangan i18n untuk label + sub-teks + banner (aturan R4: tiap teks
+ // sumber muncul sekali dengan satu arti — diverifikasi grep sebelum edit).
+ for(const [id,en] of [['profil cocok','matching profiles'],['+ Otomatis','+ Automatic'],['Setujui otomatis permintaan top-up (maks. Rp50.000)','Auto-approve top-up requests (max. Rp50,000)'],['Generate tetap minta konfirmasi biaya tiap kali.','Generation still asks for cost confirmation every time.']]){
+  assert.ok(i18nSrc.includes(`['${id}','${en}']`),`pasangan i18n ${id} hilang`);
+ }
+ assert.doesNotMatch(i18nSrc,/model video didukung/,'pasangan banner lama harus diganti');
+});
+
+// Tugas 4 — banner: hitung profil cocok tanpa pseudo-model Otomatis.
+// showEngineState() diuji lewat evaluasi app.js di vm dengan DOM palsu
+// (pola model-card.test.mjs): availableModels berisi 2 profil + id
+// pseudo-model 'dramasaku-seedance-2.5' -> count "2", note terlihat.
+test('Tugas 4: banner — 2 profil cocok + Otomatis, tanpa automaticFormat note tersembunyi',()=>{
+ const els=new Map();
+ const windowStub={addEventListener(){},location:{hash:'#provider-credit'},scrollTo(){},DramasakuLang:undefined};
+ const documentStub={
+  title:'',hidden:false,
+  getElementById(id){ if(!els.has(id))els.set(id,makeEl(id));return els.get(id); },
+  querySelectorAll:()=>[],
+  querySelector:()=>null,
+  createElement:(tag)=>makeEl(tag),
+  body:{append(){},classList:makeClassList()},
+  documentElement:{lang:'id'},
+  addEventListener(){},
+ };
+ const sandbox={window:windowStub,document:documentStub,location:windowStub.location,console,setTimeout,clearTimeout,URL,fetch:async()=>{ throw Error('fetch tidak boleh dipanggil saat evaluasi top-level'); },confirm:()=>true};
+ sandbox.globalThis=sandbox;
+ assert.doesNotThrow(()=>vm.runInNewContext(app,sandbox));
+ assert.equal(typeof sandbox.showEngineState,'function');
+ const route3='Seedance2.5 · 720P（全参考）',s='seedance2.5-S（全参考）',auto='dramasaku-seedance-2.5';
+ const live=(availableModels,automaticFormat)=>({enabled:true,configured:true,credentialVerified:true,availableModels,automaticFormat});
+ // (1) 2 profil + Otomatis -> "2", note terlihat, banner tampil.
+ sandbox.showEngineState(live([route3,s,auto],{id:auto}));
+ assert.equal(els.get('engine-model-count').textContent,'2');
+ assert.equal(els.get('engine-auto-note').hidden,false);
+ assert.equal(els.get('engine-matches').hidden,false);
+ // (2) tanpa automaticFormat -> "2", note tersembunyi, banner tampil.
+ sandbox.showEngineState(live([route3,s],null));
+ assert.equal(els.get('engine-model-count').textContent,'2');
+ assert.equal(els.get('engine-auto-note').hidden,true);
+ assert.equal(els.get('engine-matches').hidden,false);
+ // (3) tidak ada model -> banner tidak menampilkan angka (perilaku lama).
+ sandbox.showEngineState(live([],null));
+ assert.equal(els.get('engine-matches').hidden,true);
 });

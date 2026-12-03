@@ -108,6 +108,37 @@ $('sd-import-button').addEventListener('click',async()=>{
  finally{button.disabled=false;}
 });
 let controlSnapshot;
+// Tugas 3: stempel waktu snapshot terakhir — "tidak ada job" bisa
+// dibedakan dari data basi. Diisi loadVideoControl() setiap kali snapshot
+// berhasil dimuat.
+let controlSnapshotLoadedAt=null;
+// Tugas 3: refresh snapshot + kartu provider. Satu promise yang sama
+// dipakai semua pemanggil yang bersamaan (guard R2: jangan tumpuk
+// refresh — pemanggil kedua menunggu refresh yang sedang berjalan,
+// bukan memulai yang baru).
+let controlRefreshPromise=null;
+function refreshVideoControl(){
+ if(controlRefreshPromise)return controlRefreshPromise;
+ controlRefreshPromise=(async()=>{try{await loadVideoControl();await refreshProviderCards();}catch{/* best-effort: pesan error sudah di tempatnya */}finally{controlRefreshPromise=null;}})();
+ return controlRefreshPromise;
+}
+// Jembatan untuk credits.js (IIFE terpisah): banner "Buka rekonsiliasi"
+// di Pengelolaan Kredit memanggil refresh ini sebelum scroll.
+window.dramasakuVideoControl={refresh:refreshVideoControl};
+// Tugas 3: jam "HH:MM:SS" dari stempel snapshot (angka saja, tanpa tanggal).
+function controlLoadedTime(){
+ if(!controlSnapshotLoadedAt)return null;
+ const t=controlSnapshotLoadedAt;
+ return [t.getHours(),t.getMinutes(),t.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
+}
+// Tugas 3: teks stempel lengkap (videoText: bahasa mengikuti UI saat ini).
+// Sengaja videoText, bukan pasangan i18n — teksnya mengandung jam yang
+// berubah tiap muat (aturan Tugas 6: teks dinamis tidak masuk pairs).
+function controlLoadedStampText(){
+ const time=controlLoadedTime();
+ if(!time)return null;
+ return videoText(`Data per ${time} — klik Muat ulang untuk memperbarui`,`Data as of ${time} — click Reload to refresh`);
+}
 // Router B Fase 2: kartu per provider (di dalam #video-central, bukan halaman
 // baru — keputusan B3). Hasil Periksa Koneksi terakhir per provider disimpan
 // di window (hanya ringkasan katalog: state/jumlah/model — tanpa nilai key)
@@ -126,6 +157,7 @@ async function loadVideoControl() {
   // tampilkan nilai tersimpan seperti sebelumnya.
   try{await api("/api/credits/sync-route-credit",{method:"POST",body:{}});}catch{}
   controlSnapshot = await api("/api/video-control");
+  controlSnapshotLoadedAt = new Date();
   $("video-central").hidden = !controlSnapshot.managed;
   if (!controlSnapshot.managed) return;
   const options = controlSnapshot.routes.map((r) => ({
@@ -159,6 +191,10 @@ async function loadVideoControl() {
 
   const recovery = $("route-recovery");
   recovery.replaceChildren();
+  // Tugas 3: stempel waktu data — "tidak ada job" bisa dibedakan dari
+  // data basi; bila kosong, tulis eksplisit (bukan seksi kosong).
+  const stampText=controlLoadedStampText();
+  if(stampText)recovery.append(internalNode("small",stampText));
   if ((controlSnapshot.unknown || []).length) {
     recovery.append(
       internalNode(
@@ -168,6 +204,18 @@ async function loadVideoControl() {
           "Confirm the status of jobs with unclear submission — not cost verification."
         )
       )
+    );
+  }
+  else {
+    const time=controlLoadedTime();
+    recovery.append(
+      internalNode(
+        "small",
+        videoText(
+          `Tidak ada job yang pengirimannya belum jelas (data per ${time}).`,
+          `No jobs with unclear submission (data as of ${time}).`,
+        ),
+      ),
     );
   }
   for (const j of controlSnapshot.unknown) {
@@ -269,7 +317,7 @@ async function refreshProviderCards(){
   const pools=keyPoolData??await api("/api/key-pools").catch(()=>null);
   const [lotsRes,adminRes]=await Promise.all([api("/api/credits/lots").catch(()=>null),api("/api/credits/admin").catch(()=>null)]);
   const keys=pools?pools.pools.flatMap((x)=>x.keys):[];
-  const cards=providerCardsModule.buildProviderCards({routes:controlSnapshot.routes,mode:controlSnapshot.mode,manual:controlSnapshot.manual,keys,lots:lotsRes?.lots||[],usage:adminRes?.usage||[],requests:adminRes?.requests||[],unknown:controlSnapshot.unknown||[],jobs:controlSnapshot.jobs||[],checks:window.dramasakuProviderChecks||{}});
+  const cards=providerCardsModule.buildProviderCards({routes:controlSnapshot.routes,mode:controlSnapshot.mode,manual:controlSnapshot.manual,keys,lots:lotsRes?.lots||[],usage:adminRes?.usage||[],requests:adminRes?.requests||[],unknown:controlSnapshot.unknown||[],jobs:controlSnapshot.jobs||[],checks:window.dramasakuProviderChecks||{},loadedAtText:controlLoadedStampText()});
   providerCardCache=cards;
   providerCardsModule.renderProviderCards(root,cards,{
    onCheck:(card)=>checkProviderConnection(card.id),
@@ -290,7 +338,7 @@ async function refreshProviderCards(){
    onAddLot:(id)=>openLotFormFor(id),
    onAcc:(id)=>{window.dramasakuProviderCardAction={provider:id,task:"acc"};goCreditAdmin();},
    onSettle:(id)=>{window.dramasakuProviderCardAction={provider:id,task:"settle"};goCreditAdmin();},
-   onOpenRecovery:()=>{$("route-recovery").scrollIntoView();},
+   onOpenRecovery:async()=>{await refreshVideoControl();$("route-recovery").scrollIntoView();},
   });
   providerCardsModule.updateProviderTaskStrip($("provider-tasks"),cards.find((c)=>c.id===$("route-id").value)||null);
   const msg=$("provider-cards-message");if(msg)msg.textContent="";
@@ -356,7 +404,7 @@ function paintRoute() {
     const open = document.createElement("button");
     open.type = "button";open.className = "ghost";
     open.textContent = videoText("Buka rekonsiliasi", "Open reconciliation");
-    open.onclick = () => { $("route-recovery").scrollIntoView(); };
+    open.onclick = async () => { await refreshVideoControl(); $("route-recovery").scrollIntoView(); };
     banner.append(text, open);
   }
   // Router B Fase 2: strip Tugas admin mengikuti provider yang dipilih.
@@ -434,7 +482,7 @@ $("route-form").onsubmit = async (event) => {
 // Pengelolaan Kredit; reconcile tetap di #route-recovery).
 for(const [id,task] of [["task-add-key","add-key"],["task-check","check"],["task-add-lot","add-lot"],["task-acc","acc"],["task-reconcile","reconcile"],["task-settle","settle"]]){
  const b=$(id);if(!b)continue;
- b.addEventListener("click",()=>{
+ b.addEventListener("click",async()=>{
   const provider=$("route-id").value;
   if(task==="add-key"){
    location.hash="#credentials";
@@ -446,6 +494,12 @@ for(const [id,task] of [["task-add-key","add-key"],["task-check","check"],["task
   else if(task==="add-lot")openLotFormFor(provider);
   else if(task==="acc"){window.dramasakuProviderCardAction={provider,task:"acc"};goCreditAdmin();}
   else if(task==="settle"){window.dramasakuProviderCardAction={provider,task:"settle"};goCreditAdmin();}
-  else if(task==="reconcile")$("route-recovery").scrollIntoView();
+  else if(task==="reconcile"){await refreshVideoControl();$("route-recovery").scrollIntoView();}
  });
 }
+// Tugas 3: pindah ke halaman Provider & Kredit memuat ulang snapshot —
+// menutup semua jalur masuk sekaligus (tombol apa pun tidak lagi
+// mengandalkan data saat login). Guard in-flight ada di refreshVideoControl.
+window.addEventListener("hashchange",()=>{
+ if(location.hash==="#provider-credit")refreshVideoControl();
+});

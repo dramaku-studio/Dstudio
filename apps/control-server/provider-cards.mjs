@@ -58,6 +58,13 @@ export function buildProviderCards(input = {}) {
   const checks = input.checks || {};
   const mode = input.mode || "manual";
   const manual = input.manual || null;
+  // Tugas 3: teks stempel waktu snapshot ("Data per HH:MM:SS …") —
+// sudah diterjemahkan pemanggil (admin-keys.js, videoText); builder
+// hanya meneruskannya, tanpa secret dan tanpa logika bahasa.
+  const loadedAtText =
+    typeof input.loadedAtText === "string" && input.loadedAtText
+      ? input.loadedAtText
+      : null;
 
   const orderedRoutes = [...routes].sort(
     (a, b) => (Number(a.priority) || 0) - (Number(b.priority) || 0),
@@ -199,6 +206,7 @@ export function buildProviderCards(input = {}) {
           }
         : null,
       models,
+      loadedAtText,
     };
   });
 }
@@ -229,6 +237,12 @@ function button(label, onClick, disabled) {
   b.addEventListener("click", onClick);
   return b;
 }
+
+// Helper teks id/en (pola video-gate-panel.js): modul ini tidak punya logika
+// bahasa sendiri — videoText global dipakai bila ada; bila tidak (node test)
+// kembali ke teks Indonesia. Dipakai untuk label tombol yang dibuat di JS.
+const txt = (id, en) =>
+  typeof videoText === "function" ? videoText(id, en) : id;
 
 export function renderProviderCards(root, cards, handlers = {}) {
   if (!root || typeof document === "undefined") return;
@@ -341,9 +355,15 @@ export function renderProviderCards(root, cards, handlers = {}) {
           " · Batas per klip " +
           (card.limits.quote === null || card.limits.quote === undefined
             ? "—"
-            : fmtRp(card.limits.quote)) +
-          " · Persetujuan otomatis: " +
-          (card.autoApprove ? "Nyala" : "Mati"),
+            : fmtRp(card.limits.quote)),
+      ),
+    );
+    // "Top-up otomatis: …" baris sendiri supaya teksnya persis pasangan
+    // i18n (Tugas 6, butir 6) — baris komposit tidak bisa dicocokkan pairs.
+    article.append(
+      el(
+        "small",
+        "Top-up otomatis: " + (card.autoApprove ? "Nyala" : "Mati"),
       ),
     );
 
@@ -358,12 +378,15 @@ export function renderProviderCards(root, cards, handlers = {}) {
           card.stuck.length,
       ),
     );
+    // Tugas 3: jam terakhir data dimuat — angka antrean/nyangkut di atas
+    // hanya bisa dipercaya bila stempel ini baru.
+    if (card.loadedAtText) article.append(el("small", card.loadedAtText));
     if (card.stuck.length) {
       article.append(
         el(
           "small",
           card.stuck.length +
-            " job pengirimannya belum jelas — rekonsiliasi di bawah (Kunci API → Provider & Kredit), bukan verifikasi biaya.",
+            " job pengirimannya belum jelas — rekonsiliasi di bawah, bukan verifikasi biaya.",
         ),
       );
     }
@@ -396,7 +419,10 @@ export function renderProviderCards(root, cards, handlers = {}) {
     if (card.stuck.length) {
       actions.append(
         button(
-          "Buka rekonsiliasi (bukan verifikasi biaya)",
+          txt(
+            "Buka rekonsiliasi (bukan verifikasi biaya)",
+            "Open reconciliation (not cost verification)",
+          ),
           () => handlers.onOpenRecovery?.(card.id),
         ),
       );

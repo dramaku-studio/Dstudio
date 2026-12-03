@@ -146,7 +146,7 @@ test("B2: builder tidak pernah mengeluarkan secret", () => {
   assert.doesNotMatch(out, /"secret"/);
 });
 
-test("B2: ui.html — strip + kartu di DALAM #video-central, bukan halaman baru", () => {
+test("B2: ui.html — strip + kartu di DALAM #video-central, yang kini di halaman #provider-credit (Tugas 2)", () => {
   const html = read("../ui.html");
   assert.match(html, /id="provider-tasks"/);
   for (const id of ["task-add-key", "task-check", "task-add-lot", "task-acc", "task-reconcile", "task-settle"]) {
@@ -154,14 +154,21 @@ test("B2: ui.html — strip + kartu di DALAM #video-central, bukan halaman baru"
   }
   assert.match(html, /id="provider-cards"/);
   assert.match(html, /id="provider-cards-message"/);
-  // Tidak ada sidebar/halaman baru: tidak ada data-view provider.
-  assert.doesNotMatch(html, /data-view="provider/);
-  // Strip berada di dalam seksi Provider & Kredit (#video-central).
+  // Tugas 2 (spec 3 Des 2026): keputusan B2 lama ("bukan halaman baru")
+  // digantikan keputusan Mas — Provider & Kredit kini menu sendiri.
+  assert.match(html, /data-view="provider-credit"/);
+  // Strip + kartu tetap di dalam seksi Provider & Kredit (#video-central),
+  // dan #video-central kini di dalam halaman #provider-credit — bukan lagi
+  // di dalam #credentials (sudah lewat "Daftar Kunci Tersimpan").
+  const providerCredit = html.indexOf('id="provider-credit"');
   const central = html.indexOf('id="video-central"');
   const tasks = html.indexOf('id="provider-tasks"');
   const cards = html.indexOf('id="provider-cards"');
   const listHead = html.indexOf("Daftar Kunci Tersimpan");
-  assert.ok(central > -1 && tasks > central && cards > central && cards < listHead);
+  const centralClose = html.indexOf("</section>", central);
+  assert.ok(providerCredit > -1 && providerCredit < central);
+  assert.ok(central > listHead);
+  assert.ok(tasks > central && tasks < centralClose && cards > central && cards < centralClose);
 });
 
 test("B2: admin-keys.js — glue kartu + strip + impor dinamis modul", () => {

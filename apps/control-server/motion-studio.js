@@ -160,7 +160,12 @@
     projectId,
     mode = "camera",
     busy = false,
-    poll = null;
+    poll = null,
+    // One Gate (Tugas 5.3): panel Gerbang Generate yang sama seperti Buat
+    // Video; motionGateBlocked = hasil terakhir panel (cek merah -> tombol
+    // Hasilkan Gerak mati, dilipat di paint()).
+    motionGatePanel = null,
+    motionGateBlocked = false;
   const message = (e) =>
     ({
       MOTION_CONTROL_NOT_SUPPORTED: "Kontrol karakter belum tersedia.",
@@ -210,6 +215,59 @@
     expectedProjectId: projectId ?? null,
   });
   const resolve = (id) => sdAssets.find((a) => a.id === id);
+  // One Gate (Tugas 5.3): input Gerak = hasil compileMotion; bila kompilasi
+  // gagal, kembalikan input fallback berisi pesan Indonesia di `error`
+  // agar panel menampilkan pesan itu di cek 4 (model tetap dikenal cek 2).
+  function motionInput() {
+    try {
+      return compileMotion(
+        $("motion-prompt").value,
+        spec(),
+        settings(),
+        resolve,
+      );
+    } catch (e) {
+      const s = settings();
+      return {
+        model: s.model,
+        mode: "reference",
+        prompt: $("motion-prompt").value,
+        duration: s.duration,
+        ratio: s.ratio,
+        resolution: s.resolution,
+        assets: [],
+        error: message(e),
+      };
+    }
+  }
+  function mountMotionGatePanel() {
+    if (
+      motionGatePanel ||
+      typeof window === "undefined" ||
+      !window.dramasakuVideoGatePanel ||
+      !$("motion-gate")
+    )
+      return;
+    motionGatePanel = window.dramasakuVideoGatePanel.create({
+      idPrefix: "motion",
+      source: "motion",
+      getContainer: () => $("motion-gate"),
+      getInput: motionInput,
+      preview: () =>
+        api("/api/motion/preview", { method: "POST", body: body() }),
+      getStatus: () => state?.live,
+      focusEls: {
+        prompt: () => $("motion-prompt"),
+        model: () => $("motion-model"),
+        duration: () => $("motion-duration"),
+      },
+      onBlockedChange: (blocked) => {
+        motionGateBlocked = blocked;
+        paint();
+      },
+    });
+    motionGatePanel.refresh(true);
+  }
   sdOptions("motion-camera", movements, "Slow push-in");
   function paintFiles() {
     for (const kind of ["image", "video"]) {
@@ -297,6 +355,12 @@
       $("motion-compiled").textContent = message(e);
       $("motion-generate").disabled = true;
     }
+    // One Gate (Tugas 5.3): panel di atas tombol; blokir panel dilipat ke
+    // tombol Hasilkan Gerak (cek merah -> tombol mati). paint() dipanggil
+    // tiap perubahan input, jadi panel terhitung ulang bersama UI.
+    mountMotionGatePanel();
+    motionGatePanel?.refresh();
+    if (motionGateBlocked) $("motion-generate").disabled = true;
   }
   function modelOptions() {
     const current = $("motion-model").value,

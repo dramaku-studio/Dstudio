@@ -12,6 +12,7 @@ import {compileVideo,channelAdapter,origins,videoError,profiles} from '../../pac
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {IDR_PER_CNY} from './operator-view.mjs';
 import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels,clipLimit} from './video-control.mjs';
+import {createVideoGate} from './video-gate.mjs';
 import {createLocalVideoStore,RESULT_TTL_MS} from '../../packages/media/src/local-store.mjs';
 const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const jobId=/^[a-f0-9]{24}$/;
@@ -198,7 +199,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   j.updatedAt=new Date().toISOString();await save();
   };
  }
- return Object.freeze({
+ const engine=Object.freeze({
   async init(){
    await mkdir(folder,{recursive:true,mode:0o700});
    if(managed)ledger=await openVideoLedger(folder);
@@ -356,45 +357,19 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    });
   },
   async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin'){
-   ready();if(!['local_generation','motion_camera','motion_reference','workflow'].includes(source))throw bad('VIDEO_SOURCE_INVALID');
-   if(!enabled)throw bad('VIDEO_VIDEO_DISABLED',403);
-   if(!capabilityVerified)throw bad('VIDEO_MODEL_PROFILE_UNVERIFIED',403);
-   if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw bad('VIDEO_COST_CONSENT_REQUIRED',403);
-   if(actionId!=null&&!/^[a-zA-Z0-9_-]{16,80}$/.test(actionId))throw bad('VIDEO_ACTION_INVALID');
-   const intentHash=createHash('sha256').update(JSON.stringify([input?.model,input?.mode,input?.prompt,input?.promptLanguage??'id',input?.resolution,input?.ratio,input?.duration,input?.generateAudio,input?.watermark,input?.draft,input?.seed,input?.assets?.map(r=>[r.assetId,r.role])])).digest('hex');
-   const replay=actionId&&jobs.find(j=>ownerOf(j)===ownerId&&j.actionId===actionId);
-   if(replay?.intentHash){
-    if(replay.intentHash!==intentHash||replay.projectId!==projectId)throw bad('VIDEO_REQUEST_CHANGED',409);
-    return pub(replay);
-   }
-   const plan=await this.prepare(input,resolveAsset,{forDispatch:true});
-   if(expectedRequestHash!==undefined&&expectedRequestHash!==plan.requestHash)throw bad('VIDEO_REQUEST_CHANGED',409);
+   ready();
+   // One Gate (Tugas 5.1): seluruh gerbang submit jalan di videoGate.check()
+   // (video-gate.mjs) — pre-serial di sini, lalu diulang di dalam serial
+   // sebagai penjaga TOCTOU sebelum job dibuat. Urutan + kode error sama
+   // persis dengan gate inline sebelumnya; sisanya (hold → dispatch →
+   // polling) tidak berubah.
+   const request={input,consent,expectedRequestHash,expectedQuote,actionId,projectId,source,ownerId};
+   const first=await videoGate.check(request);
+   if(first.duplicate)return pub(first.duplicate);
    return serial(async()=>{
-    const prior=actionId&&jobs.find(j=>ownerOf(j)===ownerId&&j.actionId===actionId);
-    if(prior){if(prior.requestHash!==plan.requestHash||prior.projectId!==projectId)throw bad('VIDEO_REQUEST_CHANGED',409);return pub(prior);}
-    if(!managed&&jobs.length>=500)throw bad('VIDEO_HISTORY_FULL',409);
-    const provider=plan.provider,route=control.routes[provider];
-    if(!route)throw bad('VIDEO_ROUTE_DISABLED',409);
-    const clipKey=createHash('sha256').update(JSON.stringify([ownerId,projectId,plan.input.prompt,plan.input.duration,plan.input.assets.map(r=>[r.assetId,r.role])])).digest('hex');
-    // Hold = estimasi live model+durasi (bukan plafon). Bila model tidak
-    // punya tarif terverifikasi, jatuh kembali ke quote seperti sebelumnya.
-    // Plafon Rp50.000 tetap sebagai langit-langit penolakan (clipLimit).
-    const estimate=estimateFor(provider,plan.model,plan.input.duration);
-    const quote=estimate??route.quote;
-    if(expectedQuote!==undefined&&expectedQuote!==quote)throw bad('VIDEO_QUOTE_CHANGED',409);
-    if(managed&&(!route.enabled||(control.mode==='manual'&&provider!==control.manual)))throw bad('VIDEO_ROUTE_DISABLED',409);
-    if(provider!=='hubmodel')throw bad('VIDEO_ROUTE_DISABLED',409);
-    const {selected}=await keyPool.preview('video',provider);if(!selected)throw bad('VIDEO_NO_ACTIVE_KEY',409);
-    if(!managed)checkDispatch(plan.requestHash);
-    if(managed){
-     const dup=jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j));
-     if(dup)return pub(dup);
-     if(jobs.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length>=2)throw bad('VIDEO_ACCOUNT_FULL',429);
-     if(!quote||route.credit<quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
-     const committed=jobs.filter(j=>j.clipKey===clipKey&&!j.released).reduce((sum,j)=>sum+j.quote,0);
-     if(committed+quote>clipLimit)throw bad('VIDEO_CLIP_BUDGET',409);
-
-    }
+    const gated=await videoGate.check({...request,plan:first.plan});
+    if(gated.duplicate)return pub(gated.duplicate);
+    const {plan,provider,route,quote,estimate,clipKey,intentHash}=gated;
     const now=new Date().toISOString();
     const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
     // Dana yang ditahan = estimasi (videoCap di ledger = jumlah hold; ambang
@@ -448,4 +423,14 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    return {path,size:s.size,stream:createReadStream(path)};
   }
  });
+ // One Gate (Tugas 5.1): satu fungsi bernama untuk gerbang submit.
+ // Dibuat di sini supaya deps-nya (prepare, estimateFor, checkDispatch,
+ // control/jobs live) diambil dari closure yang sama dengan submit().
+ const videoGate=createVideoGate({
+  prepare:(input,opts)=>engine.prepare(input,resolveAsset,opts),
+  keyPool,creditLedger,estimateFor,checkDispatch,
+  enabled,capabilityVerified,managed,
+  control:()=>control,jobs:()=>jobs,
+ });
+ return engine;
 }
