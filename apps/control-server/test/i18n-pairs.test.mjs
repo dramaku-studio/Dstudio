@@ -71,6 +71,7 @@ for (const [id, en] of pairs) {
 }
 
 // Pasangan baru Tugas 6: 12 fund-form + 7 lot-form + 1 tombol settle + 2 Top-up.
+// Pasangan baru redesain sidebar: 4 (Kesiapan Engine).
 const NEW_PAIRS = [
   ['Penerima', 'Recipient'],
   ['Jenis transaksi', 'Transaction type'],
@@ -94,6 +95,11 @@ const NEW_PAIRS = [
   ['Verifikasi biaya', 'Verify cost'],
   ['Top-up otomatis: Nyala', 'Auto top-up: On'],
   ['Top-up otomatis: Mati', 'Auto top-up: Off'],
+  // Redesain sidebar (Kesiapan Engine).
+  ['◈  Kesiapan Engine', '◈  Engine Readiness'],
+  ['Kesiapan Engine', 'Engine Readiness'],
+  ['Status gerbang generate untuk semua jalur.', 'Gate status for all paths.'],
+  ['Memeriksa kesiapan…', 'Checking readiness…'],
 ];
 
 // Jumlah kemunculan teks sumber pasangan baru di sumber UI (tanpa baris
@@ -125,6 +131,13 @@ const EXPECTED_COUNT = {
   // 'Top-up otomatis: Nyala/Mati' dibangun dengan konkatenasi di
   // provider-cards.mjs — literal lengkapnya tidak ada di sumber; lihat
   // asersi konstruksi di tes hitungan, bukan hitungan literal.
+  // Redesain sidebar (Kesiapan Engine): hitungan dari grep sebelum edit.
+  '◈  Kesiapan Engine': 1, // entri sidebar ui.html
+  // Entri sidebar (berawalan ◈) + h2 section + pageMeta app.js + substring
+  // videoText 'Lihat di Kesiapan Engine' (video-gate-panel.js).
+  'Kesiapan Engine': 4,
+  'Status gerbang generate untuk semua jalur.': 2, // hint section + subtitle pageMeta
+  'Memeriksa kesiapan…': 1, // teks awal ringkasan ui.html
 };
 
 function escapeRe(s) {
@@ -181,6 +194,9 @@ test('Tugas 6: label tabel spec butir 1–20 — pasangan ATAU videoText, bukan 
     ['Tautkan task yang ditemukan', ['admin-keys.js']],
     ['Gerbang Generate', ['video-gate-panel.js']],
     ['Belum direview QC', ['internal.js']],
+    ['Belum ada jalur yang diperiksa — buka Buat Video, Studio Gerak, atau Alur Produksi untuk memeriksa.', ['app.js']],
+    ['Semua jalur siap.', ['app.js']],
+    ['Lihat di Kesiapan Engine', ['video-gate-panel.js']],
   ];
   for (const [id, files] of videoTextItems) {
     assert.ok(!pairById.has(id), `label ${id} punya videoText DAN pasangan — anti-duplikat dilanggar`);
@@ -189,11 +205,16 @@ test('Tugas 6: label tabel spec butir 1–20 — pasangan ATAU videoText, bukan 
     }
   }
   // Butir template (dinamis — tidak ada literal lengkapnya di sumber):
-  // 15 stempel jam, 16 teks kosong rekonsiliasi, 18 lencana gerbang.
+  // 15 stempel jam, 16 teks kosong rekonsiliasi.
   assert.ok(srcTexts['admin-keys.js'].includes('Data per ${time}'), 'stempel jam rekonsiliasi hilang dari admin-keys.js');
   assert.ok(srcTexts['admin-keys.js'].includes('Tidak ada job yang pengirimannya belum jelas (data per ${time}).'), 'teks kosong rekonsiliasi hilang dari admin-keys.js');
-  assert.ok(hasVideoTextCall(srcTexts['video-gate-panel.js'], 'Gerbang: siap'), 'lencana "Gerbang: siap" hilang dari video-gate-panel.js');
-  assert.ok(srcTexts['video-gate-panel.js'].includes('cek belum lolos'), 'lencana "Gerbang: N cek belum lolos" hilang dari video-gate-panel.js');
+  // Redesain sidebar Tugas 3: status agregat pindah ke app.js
+  // (updateEngineReadinessStatus(), videoText); lencana header tetap
+  // hilang dari video-gate-panel.js.
+  assert.ok(hasVideoTextCall(srcTexts['app.js'], 'Gerbang: siap'), 'status "Gerbang: siap" hilang dari app.js');
+  assert.ok(srcTexts['app.js'].includes('cek belum lolos'), 'status "Gerbang: N cek belum lolos" hilang dari app.js');
+  assert.ok(!srcTexts['video-gate-panel.js'].includes('Gerbang: siap'), 'lencana "Gerbang: siap" harus hilang dari video-gate-panel.js');
+  assert.ok(!srcTexts['video-gate-panel.js'].includes('cek belum lolos'), 'lencana "Gerbang: N cek belum lolos" harus hilang dari video-gate-panel.js');
   assert.ok(!pairById.has('Gerbang Generate'), 'pasangan mati "Gerbang Generate" tidak boleh ada (judul panel via videoText)');
 });
 

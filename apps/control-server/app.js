@@ -31,8 +31,9 @@ window.addEventListener('DOMContentLoaded',()=>refresh().catch(e=>notify(`Studio
 // Seedance generation composer. Browser never sees API secrets; all validation is server-side.
 let sdCatalog=null,sdAssets=[],sdChosen=[],sdLiveConfiguration=null;
 function sdText(id,text){$(id).textContent=text;}
-// One Gate panel (Tugas 5.2): satu komponen Gerbang Generate di atas tombol
-// Hasilkan. videoGateBlocked = hasil terakhir panel (true = ada cek merah /
+// One Gate panel (redesain sidebar): satu komponen Gerbang Generate yang
+// dirender di sidebar "Kesiapan Engine" (bukan lagi di atas tombol
+// Hasilkan). videoGateBlocked = hasil terakhir panel (true = ada cek merah /
 // masih diperiksa); tombol akhir = !sdCanGenerate() ATAU panel memblokir.
 // Panel dipasang malas (lazy) dari sdRevise()/sdRenderLiveJobs() karena
 // video-gate-panel.js dimuat SETELAH app.js di ui.html. Blok ini sengaja
@@ -42,19 +43,53 @@ function sdText(id,text){$(id).textContent=text;}
 let videoGatePanel=null,videoGateBlocked=false;
 function sdApplyLiveButton(){const b=$('sd-live');if(b)b.disabled=!sdCanGenerate(sdLiveConfiguration)||videoGateBlocked;}
 function mountVideoGatePanel(){
- if(videoGatePanel||typeof window==='undefined'||!window.dramasakuVideoGatePanel||!$('video-gate'))return;
+ if(videoGatePanel||typeof window==='undefined'||!window.dramasakuVideoGatePanel||!$('engine-gate-video'))return;
  videoGatePanel=window.dramasakuVideoGatePanel.create({
   idPrefix:'video',source:'video',
-  getContainer:()=>$('video-gate'),
-  getBadge:()=>$('video-gate-badge'),
+  getContainer:()=>$('engine-gate-video'),
+  getWarningEl:()=>$('sd-gate-warning'),
   getInput:()=>sdInput(),
   preview:(input)=>api('/api/video/preview',{method:'POST',body:input}),
   getStatus:()=>sdLiveConfiguration,
   focusEls:{prompt:()=>$('sd-prompt'),model:()=>$('sd-model'),duration:()=>$('sd-duration')},
-  onBlockedChange:(blocked)=>{videoGateBlocked=blocked;sdApplyLiveButton();},
+  onBlockedChange:(blocked)=>{videoGateBlocked=blocked;sdApplyLiveButton();updateEngineReadinessStatus();},
  });
+ window.dramasakuVideoGatePanel.register('video',videoGatePanel);
  videoGatePanel.refresh(true);
 }
+// Agregator status Kesiapan Engine (redesain sidebar, Tugas 3): membaca
+// registry instance panel (window.dramasakuVideoGatePanel.panels), menjumlah
+// cek gagal (state fail/pending, tanpa consent) dari tiap instance yang punya
+// .evaluation, lalu memperbarui span status di entri sidebar + ringkasan di
+// section. Toleran: instance yang belum ada/belum berevaluasi diabaikan.
+// Dipanggil dari onBlockedChange tiap jalur + navigate() saat view
+// engine-readiness. videoText: teks dinamis (jumlah cek) mengikuti pola
+// stempel jam — tidak ada pasangan i18n, terjemahan dipilih saat render.
+function updateEngineReadinessStatus(){
+ const statusEl=$('engine-readiness-status'),summaryEl=$('engine-readiness-summary');
+ if(!statusEl&&!summaryEl)return;
+ const panels=typeof window!=='undefined'&&window.dramasakuVideoGatePanel?window.dramasakuVideoGatePanel.panels:null;
+ let evaluated=0,failed=0,failedPaths=0;
+ if(panels)for(const key of Object.keys(panels)){
+  const p=panels[key];
+  if(!p||!p.evaluation||!Array.isArray(p.evaluation.checks))continue;
+  evaluated++;
+  const n=p.evaluation.checks.filter(c=>c.id!=='consent'&&(c.state==='fail'||c.state==='pending')).length;
+  if(n>0){failed+=n;failedPaths++;}
+ }
+ if(statusEl){
+  statusEl.hidden=false;
+  statusEl.textContent=evaluated===0?videoText('Belum diperiksa','Not checked yet')
+   :failed===0?videoText('Gerbang: siap','Gate: ready')
+   :videoText('Gerbang: '+failed+' cek belum lolos','Gate: '+failed+' checks not passed');
+ }
+ if(summaryEl){
+  summaryEl.textContent=evaluated===0?videoText('Belum ada jalur yang diperiksa — buka Buat Video, Studio Gerak, atau Alur Produksi untuk memeriksa.','No path checked yet — open Generate Video, Motion Studio, or Production Flow to check.')
+   :failed===0?videoText('Semua jalur siap.','All paths are ready.')
+   :videoText(failed+' cek belum lolos di '+failedPaths+' jalur — klik cek yang gagal untuk memperbaikinya.',failed+' checks not passed in '+failedPaths+' paths — click a failed check to fix it.');
+ }
+}
+if(typeof window!=='undefined')window.dramasakuEngineReadinessUpdate=updateEngineReadinessStatus;
 function sdOptions(id,items,value){const el=$(id);const prev=value??el.value;el.replaceChildren();items.forEach(item=>{const o=document.createElement('option');o.value=typeof item==='string'?item:item.id;o.textContent=typeof item==='string'?item:item.label;if(typeof item==='object'){o.disabled=Boolean(item.disabled);if(item.title)o.title=item.title;}el.append(o);});const choices=[...el.options].filter(o=>!o.disabled);if(choices.some(o=>o.value===prev))el.value=prev;else if(choices.length)el.value=choices[0].value;}
 function sdCurrent(){
  const model=sdCatalog?.models.find(m=>m.id===$('sd-model').value);
@@ -565,6 +600,7 @@ const pageMeta={
  'history':['Riwayat Karya','Lihat aktivitas dan draf terbaru.'],
  'credentials':['Pengaturan Kunci API','Kelola layanan AI untuk tim.'],
  'provider-credit':['Provider & Kredit','Route, kartu provider, dan rekonsiliasi.'],
+ 'engine-readiness':['Kesiapan Engine','Status gerbang generate untuk semua jalur.'],
  'audit':['Status Studio','Lihat fitur yang siap digunakan.'],
  'assets':['Aset','Kelola media lokal untuk produksi.'],
  'team-password':['Ganti Password','Kelola password tim pada perangkat ini.'],
@@ -581,6 +617,7 @@ function navigate(view){
  document.title=`${pageMeta[view][0]} | Dramasaku Studio`;
  if(view==='video-studio')updatePromptCount('sd-prompt');
  if(view==='image-studio')updatePromptCount('image-prompt');
+ if(view==='engine-readiness')updateEngineReadinessStatus();
  window.scrollTo?.({top:0,behavior:'auto'});
 }
 function openView(view){location.hash=view;if(location.hash==='#'+view)navigate(view);}

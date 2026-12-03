@@ -136,11 +136,11 @@ test('5.2 evaluate: Gate 1 — dialog melebihi batas + prompt > 20.000',()=>{
 });
 test('5.2 panel DOM: 8 baris + Gate 1, cek merah -> tombol disabled + alasan tampil',async()=>{
   const {sandbox}=buildSandbox();
-  const container=makeEl('div'),button=makeEl('button'),badge=makeEl('span');
+  const container=makeEl('div'),button=makeEl('button');
   let blocked=null,blockedEv=null;
   const panel=sandbox.dramasakuVideoGatePanel.create({
     idPrefix:'video',source:'video',
-    getContainer:()=>container,getBadge:()=>badge,
+    getContainer:()=>container,
     getInput:()=>({...GOOD_INPUT,prompt:''}),
     preview:async()=>GOOD_PREVIEW,
     getStatus:()=>GOOD_STATUS,getControl:()=>GOOD_CONTROL,getBalance:()=>GOOD_BALANCE,
@@ -156,7 +156,6 @@ test('5.2 panel DOM: 8 baris + Gate 1, cek merah -> tombol disabled + alasan tam
   assert.equal(button.disabled,true);
   const reason=root.children.find(c=>c.className==='video-gate-reason');
   assert.match(reason.textContent,/Prompt wajib diisi/,'alasan tampil di bawah panel');
-  assert.match(badge.textContent,/Gerbang: \d+ cek belum lolos/,'lencana header menyebut jumlah cek');
   panel.destroy();
 });
 test('5.2 panel DOM: semua hijau -> tombol enabled; perubahan input memicu hitung ulang',async()=>{
@@ -275,12 +274,83 @@ test('5.3 wiring statis: ketiga jalur memanggil komponen panel yang sama',async(
   const ui=await readFile(new URL('../ui.html',import.meta.url),'utf8');
   const panel=await readFile(new URL('../video-gate-panel.js',import.meta.url),'utf8');
   assert.match(app,/mountVideoGatePanel\(\)/,'Buat Video memasang panel');
-  assert.match(ui,/id="video-gate"/,'ui.html punya kontainer Buat Video');
+  assert.match(ui,/id="engine-gate-video"/,'ui.html punya kontainer Buat Video di sidebar Kesiapan Engine');
   assert.match(motion,/mountMotionGatePanel\(\)/,'Gerak memasang panel di paint()');
   assert.match(motion,/preview: \(\) =>\s*api\("\/api\/motion\/preview"/,'Gerak memakai /api/motion/preview');
-  assert.match(ui,/id="motion-gate"/,'ui.html punya kontainer Gerak');
-  assert.match(workflow,/id="wf-gate"/,'final() workflow merender kontainer panel');
+  assert.match(ui,/id="engine-gate-motion"/,'ui.html punya kontainer Gerak di sidebar Kesiapan Engine');
+  assert.match(workflow,/q\("#engine-gate-workflow"\)/,'workflow memasang panel ke kontainer sidebar');
   assert.match(workflow,/dramasakuVideoGatePanel\.create/,'workflow membuat panel dari modul yang sama');
   assert.match(workflow,/wfGateBlocked \|\| !record\.approvalValid/,'blokir panel dilipat ke tombol wf-send');
   assert.match(panel,/window\.dramasakuVideoGatePanel=\{create,evaluate/,'modul panel diekspos sekali untuk ketiga jalur');
+  // Redesain sidebar Tugas 2: kontainer lama + lencana header HILANG.
+  assert.doesNotMatch(ui,/id="video-gate"/,'ui.html tidak lagi punya kontainer panel di Buat Video');
+  assert.doesNotMatch(ui,/id="motion-gate"/,'ui.html tidak lagi punya kontainer panel di Studio Gerak');
+  assert.doesNotMatch(ui,/id="video-gate-badge"/,'lencana header Gerbang dihapus');
+  assert.doesNotMatch(workflow,/id="wf-gate"/,'final() workflow tidak lagi merender kontainer panel');
+  assert.doesNotMatch(panel,/getBadge/,'modul panel tidak lagi mengenal getBadge');
+  // Registry: tiap jalur mendaftarkan instance-nya setelah create().
+  assert.match(panel,/panels,register/,'modul panel mengekspos registry + register');
+  assert.match(app,/dramasakuVideoGatePanel\.register\('video'/,'Buat Video mendaftarkan instance ke registry');
+  assert.match(motion,/dramasakuVideoGatePanel\.register\("motion"/,'Gerak mendaftarkan instance ke registry');
+  assert.match(workflow,/dramasakuVideoGatePanel\.register\("workflow"/,'workflow mendaftarkan instance ke registry');
+  // Redesain sidebar Tugas 4: satu peringatan krusial per studio.
+  assert.match(ui,/id="sd-gate-warning"/,'ui.html punya peringatan Buat Video');
+  assert.match(ui,/id="motion-gate-warning"/,'ui.html punya peringatan Gerak');
+  assert.match(workflow,/id="wf-gate-warning"/,'final() workflow merender peringatan');
+  assert.match(app,/getWarningEl:\(\)=>\$\('sd-gate-warning'\)/,'Buat Video memasang peringatan ke panel');
+  assert.match(motion,/getWarningEl: \(\) => \$\("motion-gate-warning"\)/,'Gerak memasang peringatan ke panel');
+  assert.match(workflow,/getWarningEl: \(\) => q\("#wf-gate-warning"\)/,'workflow memasang peringatan ke panel');
+  assert.match(panel,/getWarningEl/,'modul panel mengenal getWarningEl');
+});
+
+test('redesain sidebar Tugas 4: satu peringatan krusial di studio (alasan pertama + tautan), sembunyi saat lolos',async()=>{
+  const {sandbox}=buildSandbox();
+  const container=makeEl('div'),button=makeEl('button'),warning=makeEl('p');
+  warning.hidden=true;
+  let input={...GOOD_INPUT,prompt:''};
+  const panel=sandbox.dramasakuVideoGatePanel.create({
+    idPrefix:'video',source:'video',
+    getContainer:()=>container,getWarningEl:()=>warning,
+    getInput:()=>({...input}),
+    preview:async()=>GOOD_PREVIEW,
+    getStatus:()=>GOOD_STATUS,getControl:()=>GOOD_CONTROL,getBalance:()=>GOOD_BALANCE,
+    onBlockedChange:(b)=>{button.disabled=b;},
+  });
+  await tick(50);
+  assert.equal(warning.hidden,false,'cek gagal -> peringatan tampil');
+  assert.match(warning.children[0],/Prompt wajib diisi/,'alasan gagal pertama tampil');
+  const link=warning.children[1];
+  assert.equal(link.tagName,'A','tautan ke Kesiapan Engine');
+  assert.equal(link.href,'#engine-readiness','tautan menuju halaman Kesiapan Engine');
+  assert.equal(link.textContent,'Lihat di Kesiapan Engine');
+  assert.equal(button.disabled,true,'tombol tetap terkunci saat ada peringatan');
+  // Perbaiki input: semua lolos -> peringatan hilang + tombol enabled.
+  input={...GOOD_INPUT};
+  panel.refresh();
+  await tick(700);
+  assert.equal(warning.hidden,true,'semua lolos -> peringatan sembunyi');
+  assert.equal(warning.children.length,0,'isi peringatan dibersihkan');
+  assert.equal(button.disabled,false,'tombol enabled setelah lolos');
+  panel.destroy();
+});
+
+test('redesain sidebar Tugas 2: registry panels + register()',async()=>{
+  const {sandbox}=buildSandbox();
+  const mod=sandbox.dramasakuVideoGatePanel;
+  assert.deepEqual(Object.keys(mod.panels),['video','motion','workflow'],'registry punya tiga jalur');
+  assert.equal(mod.panels.video,null,'belum terdaftar sebelum mount');
+  const container=makeEl('div');
+  const panel=mod.create({
+    idPrefix:'video',source:'video',
+    getContainer:()=>container,
+    getInput:()=>({...GOOD_INPUT}),
+    preview:async()=>GOOD_PREVIEW,
+    getStatus:()=>GOOD_STATUS,getControl:()=>GOOD_CONTROL,getBalance:()=>GOOD_BALANCE,
+  });
+  mod.register('video',panel);
+  assert.equal(mod.panels.video,panel,'register() menyimpan instance');
+  mod.register('tidak-ada',panel);
+  assert.equal(mod.panels['tidak-ada'],undefined,'register() mengabaikan sumber tak dikenal');
+  await tick(50);
+  panel.destroy();
 });

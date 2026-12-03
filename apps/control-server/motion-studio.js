@@ -161,9 +161,10 @@
     mode = "camera",
     busy = false,
     poll = null,
-    // One Gate (Tugas 5.3): panel Gerbang Generate yang sama seperti Buat
-    // Video; motionGateBlocked = hasil terakhir panel (cek merah -> tombol
-    // Hasilkan Gerak mati, dilipat di paint()).
+    // One Gate (redesain sidebar): panel Gerbang Generate yang sama seperti
+    // Buat Video, dirender di sidebar "Kesiapan Engine"; motionGateBlocked =
+    // hasil terakhir panel (cek merah -> tombol Hasilkan Gerak mati,
+    // dilipat di paint()).
     motionGatePanel = null,
     motionGateBlocked = false;
   const message = (e) =>
@@ -245,13 +246,14 @@
       motionGatePanel ||
       typeof window === "undefined" ||
       !window.dramasakuVideoGatePanel ||
-      !$("motion-gate")
+      !$("engine-gate-motion")
     )
       return;
     motionGatePanel = window.dramasakuVideoGatePanel.create({
       idPrefix: "motion",
       source: "motion",
-      getContainer: () => $("motion-gate"),
+      getContainer: () => $("engine-gate-motion"),
+      getWarningEl: () => $("motion-gate-warning"),
       getInput: motionInput,
       preview: () =>
         api("/api/motion/preview", { method: "POST", body: body() }),
@@ -264,8 +266,14 @@
       onBlockedChange: (blocked) => {
         motionGateBlocked = blocked;
         paint();
+        if (
+          typeof window !== "undefined" &&
+          typeof window.dramasakuEngineReadinessUpdate === "function"
+        )
+          window.dramasakuEngineReadinessUpdate();
       },
     });
+    window.dramasakuVideoGatePanel.register("motion", motionGatePanel);
     motionGatePanel.refresh(true);
   }
   sdOptions("motion-camera", movements, "Slow push-in");

@@ -32,8 +32,11 @@
   {id:'dialog',idLabel:'Dialog dalam batas durasi',enLabel:'Dialogue within duration limit'},
   {id:'cost',idLabel:'Biaya ≤ plafon',enLabel:'Cost within cap'},
  ];
- const msg=(code)=>(typeof videoMessage==='function'?videoMessage(code):code);
- const txt=(id,en)=>(typeof videoText==='function'?videoText(id,en):id);
+ // Registry instance per jalur (redesain sidebar): dibaca agregator
+ // updateEngineReadinessStatus() di app.js. Nilai null sebelum dipasang.
+ const panels={video:null,motion:null,workflow:null};
+ function register(source,panel){if(source in panels)panels[source]=panel;}
+ const msg=(code)=>(typeof videoMessage==='function'?videoMessage(code):code); const txt=(id,en)=>(typeof videoText==='function'?videoText(id,en):id);
  const rp=(n)=>'Rp'+Number(n||0).toLocaleString('id-ID');
  const countDialogLines=(prompt)=>(prompt||'').split('\n').filter(line=>DIALOG_LINE.test(line)).length;
  const inputHash=(input)=>{try{return JSON.stringify([input?.model,input?.mode,input?.prompt,input?.duration,input?.ratio,input?.resolution,input?.generateAudio,input?.assets]);}catch{return String(Date.now());}};
@@ -263,12 +266,21 @@
    else if(pending)refs.reason.textContent=txt('Memeriksa gerbang…','Checking the gate…');
    else refs.reason.textContent=txt('Semua cek lolos — klik Hasilkan untuk konfirmasi biaya.','All checks passed — click Generate for cost confirmation.');
    refs.reason.classList.toggle('ok',!firstFail&&!pending);
-   const badge=typeof options.getBadge==='function'?options.getBadge():null;
-   if(badge){
-    const n=ev.checks.filter(c=>c.id!=='consent'&&(c.state==='fail'||c.state==='pending')).length;
-    badge.hidden=false;
-    badge.textContent=n===0?txt('Gerbang: siap','Gate: ready')
-     :txt('Gerbang: '+n+' cek belum lolos','Gate: '+n+' checks not passed');
+   // Satu peringatan krusial di studio (redesain sidebar, Tugas 4): hanya
+   // saat ada cek GAGAL (bukan saat masih memeriksa) — alasan gagal pertama
+   // + tautan ke Kesiapan Engine. Saat lolos/sedang memeriksa, sembunyi.
+   const warning=typeof options.getWarningEl==='function'?options.getWarningEl():null;
+   if(warning){
+    if(firstFail){
+     const a=document.createElement('a');
+     a.href='#engine-readiness';
+     a.textContent=txt('Lihat di Kesiapan Engine','See in Engine Readiness');
+     warning.replaceChildren(firstFail.reason+' ',a);
+     warning.hidden=false;
+    }else{
+     warning.replaceChildren();
+     warning.hidden=true;
+    }
    }
    state.blocked=ev.blocked;
    if(typeof options.onBlockedChange==='function')options.onBlockedChange(ev.blocked,ev);
@@ -358,5 +370,5 @@
   refresh(true);
   return {refresh,refreshData,destroy,evaluate,get evaluation(){return state.evaluation;},get blocked(){return state.blocked;}};
  }
- window.dramasakuVideoGatePanel={create,evaluate,CHECKS,GATE1,countDialogLines};
+ window.dramasakuVideoGatePanel={create,evaluate,CHECKS,GATE1,countDialogLines,panels,register};
 })();

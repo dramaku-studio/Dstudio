@@ -1294,9 +1294,9 @@
           ) +
           '</select><label for="wf-vmode">Mode</label><select id="wf-vmode"></select><label for="wf-vratio">Rasio sumber provider</label><select id="wf-vratio"></select><label for="wf-vres">Resolusi provider</label><select id="wf-vres"></select><label class="wf-check"><input type="checkbox" id="wf-vaudio" ' +
           (settings.generateAudio ? "checked" : "") +
-          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><div id="wf-gate" class="panel-inner"></div><button type="button" id="wf-send" ' +
+          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
           (!record.approvalValid || clip.issues.length ? "disabled" : "") +
-          ">Generate SATU clip · berbayar</button></details>") +
+          ">Generate SATU clip · berbayar</button><p class="warning gate-warning" role="status" id="wf-gate-warning" hidden></p></details>") +
       '<h3>Hasil dari Workflow</h3><div id="wf-results">' +
       record.dispatches
         .map((d) => {
@@ -1453,21 +1453,22 @@
     q("#wf-vaudio").onchange = () =>
       (settings.generateAudio = q("#wf-vaudio").checked);
     providerNote();
-    // One Gate (Tugas 5.3): panel yang sama seperti Buat Video, di atas
-    // tombol Generate SATU clip. final() membangun ulang DOM tiap render —
-    // controller bertahan di closure luar; update() panel membangun ulang
-    // ke kontainer baru bila kontainer berubah. Tanpa skrip panel, tombol
-    // mengikuti providerNote() saja (guard window).
+    // One Gate (redesain sidebar): panel yang sama seperti Buat Video, kini
+    // dirender di sidebar "Kesiapan Engine" (bukan di atas tombol lagi).
+    // Kontainer sidebar stabil (tidak dibangun ulang final()) — controller
+    // bertahan di closure luar. Tanpa skrip panel, tombol mengikuti
+    // providerNote() saja (guard window).
     if (
       !wfGatePanel &&
       typeof window !== "undefined" &&
       window.dramasakuVideoGatePanel &&
-      q("#wf-gate")
+      q("#engine-gate-workflow")
     ) {
       wfGatePanel = window.dramasakuVideoGatePanel.create({
         idPrefix: "wf",
         source: "workflow",
-        getContainer: () => q("#wf-gate"),
+        getContainer: () => q("#engine-gate-workflow"),
+        getWarningEl: () => q("#wf-gate-warning"),
         getInput: () => {
           const c = currentClip();
           return c ? inputFor(c) : null;
@@ -1482,8 +1483,14 @@
         onBlockedChange: (blocked) => {
           wfGateBlocked = blocked;
           providerNote();
+          if (
+            typeof window !== "undefined" &&
+            typeof window.dramasakuEngineReadinessUpdate === "function"
+          )
+            window.dramasakuEngineReadinessUpdate();
         },
       });
+      window.dramasakuVideoGatePanel.register("workflow", wfGatePanel);
       wfGatePanel.refresh(true);
     } else if (wfGatePanel) {
       wfGatePanel.refresh();

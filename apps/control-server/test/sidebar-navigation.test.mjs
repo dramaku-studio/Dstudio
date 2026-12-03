@@ -16,7 +16,7 @@ const uiSrc=await readFile(new URL('../ui.html',import.meta.url),'utf8');
 const internalSrc=await readFile(new URL('../internal.js',import.meta.url),'utf8');
 const i18nSrc=await readFile(new URL('../i18n.js',import.meta.url),'utf8');
 
-const VIEWS=['overview','projects','storyboard','image-studio','video-studio','motion-studio','voice-studio','film-studio','workflow','approvals','assets','history','help','credentials','provider-credit','team-password','audit'];
+const VIEWS=['overview','projects','storyboard','image-studio','video-studio','motion-studio','voice-studio','film-studio','workflow','approvals','assets','history','help','credentials','provider-credit','team-password','audit','engine-readiness'];
 
 function makeClassList(){
  const set=new Set();
@@ -71,6 +71,8 @@ function buildSandbox(missing){
  const sandbox={
   window:windowStub,document:documentStub,location:windowStub.location,
   console,setTimeout,clearTimeout,URL,
+  // videoText didefinisikan i18n.js (dimuat sebelum app.js di halaman asli).
+  videoText:(id,en)=>id,
   fetch:async()=>{ throw Error('fetch tidak boleh dipanggil saat evaluasi top-level'); },
   confirm:()=>true,
  };
@@ -186,4 +188,84 @@ test('app.js dievaluasi: navigate("provider-credit") membuka halaman baru',()=>{
  assert.equal(sectionById(sections,'provider-credit').classList.contains('is-active'),true);
  assert.equal(sectionById(sections,'credentials').classList.contains('is-active'),false);
  assert.equal(els.get('page-title').textContent,'Provider & Kredit');
+});
+
+// Redesain panel (spec 3 Des 2026) — Tugas 1: shell sidebar "Kesiapan Engine".
+// Grup nav ENGINE (paling bawah, setelah PENGATURAN) + entri + section +
+// pageMeta. Panel-nya di Tugas 2; status span + ringkasan di Tugas 3;
+// pasangan i18n di Tugas 5.
+test('Tugas 1: sidebar "Kesiapan Engine" dan pageMeta halaman baru',()=>{
+ // Entri di grup ENGINE, setelah Status Sistem (entri terakhir PENGATURAN).
+ const audit=uiSrc.indexOf('data-view="audit"');
+ const engine=uiSrc.indexOf('data-view="engine-readiness"');
+ const group=uiSrc.indexOf('<div class="nav-group-label">ENGINE</div>');
+ assert.ok(audit>-1&&group>audit&&engine>group);
+ assert.match(uiSrc,/data-view="engine-readiness"[^>]*>◈  Kesiapan Engine<span class="gate-status" id="engine-readiness-status" hidden><\/span><\/a>/);
+ // Halaman baru: section view + ringkasan + tiga kontainer panel kosong.
+ assert.match(uiSrc,/<section class="panel view-section" id="engine-readiness">/);
+ assert.match(uiSrc,/<p id="engine-readiness-summary" role="status">Memeriksa kesiapan…<\/p>/);
+ assert.match(uiSrc,/<div id="engine-gate-video" class="panel-inner"><\/div>/);
+ assert.match(uiSrc,/<div id="engine-gate-motion" class="panel-inner"><\/div>/);
+ assert.match(uiSrc,/<div id="engine-gate-workflow" class="panel-inner"><\/div>/);
+ // pageMeta: judul halaman dari navigate().
+ assert.match(appSrc,/'engine-readiness':\['Kesiapan Engine','Status gerbang generate untuk semua jalur\.'\]/);
+});
+
+test('app.js dievaluasi: navigate("engine-readiness") membuka halaman baru',()=>{
+ const {sandbox,els,sections,winListeners,windowStub}=buildSandbox(new Set(['sd-provider']));
+ assert.doesNotThrow(()=>vm.runInNewContext(appSrc,sandbox));
+ windowStub.location.hash='#engine-readiness';
+ for(const fn of winListeners.hashchange)fn();
+ assert.equal(sectionById(sections,'engine-readiness').classList.contains('is-active'),true);
+ assert.equal(sectionById(sections,'audit').classList.contains('is-active'),false);
+ assert.equal(els.get('page-title').textContent,'Kesiapan Engine');
+});
+
+// Redesain panel (spec 3 Des 2026) — Tugas 3: agregator status Kesiapan
+// Engine. Membaca registry instance panel, menjumlah cek gagal (tanpa
+// consent), memperbarui span status sidebar + ringkasan section.
+test('Tugas 3: navigate("engine-readiness") memperbarui span status + ringkasan dari registry panel',()=>{
+ const {sandbox,els,winListeners,windowStub}=buildSandbox(new Set(['sd-provider']));
+ assert.doesNotThrow(()=>vm.runInNewContext(appSrc,sandbox));
+ const go=()=>{
+  windowStub.location.hash='#engine-readiness';
+  for(const fn of winListeners.hashchange)fn();
+ };
+ // Span mulai tersembunyi (atribut hidden di ui.html); agregator menampilkannya.
+ const statusEl=sandbox.document.getElementById('engine-readiness-status');
+ statusEl.hidden=true;
+ // Belum ada instance: "Belum diperiksa".
+ go();
+ assert.equal(statusEl.hidden,false,'agregator menampilkan span status');
+ assert.equal(statusEl.textContent,'Belum diperiksa');
+ assert.match(els.get('engine-readiness-summary').textContent,/Belum ada jalur yang diperiksa/);
+ // Satu jalur gagal 2 cek (consent gagal TIDAK dihitung): span + ringkasan.
+ windowStub.dramasakuVideoGatePanel={panels:{
+  video:{evaluation:{checks:[
+   {id:'input',state:'pass'},{id:'model',state:'fail'},{id:'balance',state:'pending'},{id:'consent',state:'fail'},
+  ]}},
+  motion:null,workflow:null,
+ }};
+ go();
+ assert.equal(statusEl.textContent,'Gerbang: 2 cek belum lolos');
+ assert.match(els.get('engine-readiness-summary').textContent,/2 cek belum lolos di 1 jalur/);
+ // Semua hijau: "Gerbang: siap" + "Semua jalur siap."
+ windowStub.dramasakuVideoGatePanel.panels.video.evaluation.checks.forEach(c=>{c.state='pass';});
+ go();
+ assert.equal(statusEl.textContent,'Gerbang: siap');
+ assert.equal(els.get('engine-readiness-summary').textContent,'Semua jalur siap.');
+});
+
+test('Tugas 3: agregator dipanggil dari onBlockedChange ketiga jalur + navigate()',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const app=await readFile(new URL('../app.js',import.meta.url),'utf8');
+ const motion=await readFile(new URL('../motion-studio.js',import.meta.url),'utf8');
+ const workflow=await readFile(new URL('../workflow.js',import.meta.url),'utf8');
+ assert.match(app,/function updateEngineReadinessStatus\(\)/,'agregator didefinisikan di app.js');
+ assert.match(app,/window\.dramasakuEngineReadinessUpdate=updateEngineReadinessStatus/,'agregator diekspos untuk motion/workflow');
+ assert.match(app,/onBlockedChange:\(blocked\)=>\{videoGateBlocked=blocked;sdApplyLiveButton\(\);updateEngineReadinessStatus\(\);\}/,'Buat Video memanggil agregator saat status gerbang berubah');
+ assert.match(app,/if\(view==='engine-readiness'\)updateEngineReadinessStatus\(\);/,'navigate() menyegarkan agregator saat halaman dibuka');
+ assert.match(app,/dramasakuVideoGatePanel\.panels/,'agregator membaca registry modul panel');
+ assert.match(motion,/window\.dramasakuEngineReadinessUpdate\(\)/,'Gerak memanggil agregator (guard)');
+ assert.match(workflow,/window\.dramasakuEngineReadinessUpdate\(\)/,'workflow memanggil agregator (guard)');
 });
