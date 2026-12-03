@@ -47,7 +47,7 @@ for(const scenario of ['ready','rejected','unsupported','unavailable','offline']
   assert(!JSON.stringify(saved.body).includes(secret));assert(!(await readFile(join(root,'key-pools.enc.json'),'utf8')).includes(secret));
   assert.equal(catalogCalls,1);
   assert.equal(saved.body.connection.state,scenario==='rejected'?'rejected':scenario==='unavailable'?'unavailable':'connected');
-  const status=(await request('/api/video/status')).body;assert.equal(status.enabled,scenario==='ready');assert.equal(status.jobs.length,0);assert.equal(status.usedToday,0);
+  const status=(await request('/api/video/status')).body;assert.equal(status.enabled,scenario==='ready');assert.equal(status.jobs.length,0);
   if(scenario==='ready')assert.deepEqual(status.availableModels,[model]);
   assert.equal((await request('/api/video/submit','POST',{input:{}})).status,403,'Submitting without charge consent stays blocked');
   assert.equal((await request('/api/key-pools','POST',{secret,provider:'hubmodel'})).status,422,'Duplicate key rejected');

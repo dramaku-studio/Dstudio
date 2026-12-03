@@ -68,7 +68,7 @@ function buildSandbox(){
   updatePromptCount(){},
   sdCatalog:videoCatalog(),
   sdChosen:[],sdAssets:[],
-  sdLiveConfiguration:{enabled:true,credentialVerified:true,configured:true,usedToday:0,maxDaily:null,autoActivation:true,availableModels:profiles.map(m=>m.id)},
+  sdLiveConfiguration:{enabled:true,credentialVerified:true,configured:true,autoActivation:true,availableModels:profiles.map(m=>m.id)},
   sdUploading:false,
   sdInvalidate(){},
   console,

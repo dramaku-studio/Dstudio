@@ -267,17 +267,17 @@ function sdRenderAssets(){
  }
  sdPromptPaint();
 }
-function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(live.maxDaily===null||live.usedToday<live.maxDaily)&&(!live.autoActivation||live.availableModels.includes($('sd-model').value)));}
+function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!live.autoActivation||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
  if(live?.activationState==='catalog_not_supported')return 'Key terhubung, tetapi model akun belum memiliki profil request yang didukung engine. Generate tetap terkunci; lihat daftar model melalui Periksa Koneksi.';
  if(!live?.enabled)return live?.autoActivation?'Engine belum siap ('+live.activationState+'). Tambahkan key Video Hubmodel yang valid dan memiliki model video. Uji Mode Lokal tetap tersedia.':'Mode offline: generate berbayar OFF.';
  if(!live?.configured)return 'Akun Hubmodel belum terhubung. Periksa Kunci API sebelum membuat video.';
  if(!live.enabled)return 'Video baru belum diaktifkan. Video lama tetap bisa diambil tanpa membuat ulang.';
  if(!(live.capabilityVerified||live.credentialVerified))return 'Izin uji model belum diaktifkan. Konfirmasi model dan biaya pada akun Hubmodel dahulu.';
- if(live.maxDaily!==null&&live.usedToday>=live.maxDaily)return 'Batas 1 generate per hari tercapai. Buka hasil yang sudah ada, jangan mengulang.';
  if(live.autoActivation&&!live.availableModels.includes($('sd-model').value))return 'Model ini tidak tersedia pada katalog key terpilih. Pilih model yang tersedia.';
- if(live.maxDaily===null)return 'Engine siap. Hubmodel menentukan saldo dan kuota saat permintaan dikirim. Konfirmasi biaya diperlukan setiap kali Generate.';
- return 'Key dan katalog siap. Saldo serta keberhasilan generate belum diverifikasi. Konfirmasi biaya diperlukan sebelum mengirim.';
+ // Tanpa batas harian (perintah Mas 3 Des 2026 08:54 WIB): yang membatasi
+ // hanyalah saldo. Tidak ada lagi pesan "batas generate harian tercapai".
+ return 'Engine siap. Hubmodel menentukan saldo dan kuota saat permintaan dikirim. Konfirmasi biaya diperlukan setiap kali Generate.';
 }
 function showEngineState(live){
  const states={
@@ -290,7 +290,7 @@ function showEngineState(live){
  const count=live?.availableModels?.length||0;
  sdText('engine-model-count',String(count));
  $('engine-matches').hidden=!connected||!count;
- sdText('engine-hint',connected?(live.maxDaily!==null&&live.usedToday>=live.maxDaily?'Batas generate harian tercapai.':'Generate memerlukan konfirmasi biaya.'):'Uji Mode Lokal tanpa biaya.');
+ sdText('engine-hint',connected?'Generate memerlukan konfirmasi biaya.':'Uji Mode Lokal tanpa biaya.');
 }
 async function sdLiveStatus(){
  try{
@@ -334,7 +334,7 @@ function sdQueuePoll(data){
  },7500);
 }
 function sdLiveError(error){
- const codes={VIDEO_NO_ACTIVE_KEY:'Tidak ada kunci Hubmodel yang aktif.',VIDEO_VIDEO_DISABLED:'Video belum diaktifkan. Jalankan konsol dengan STUDIO_OFFLINE=0.',VIDEO_MODEL_PROFILE_UNVERIFIED:'Model Hubmodel belum dikonfirmasi.',VIDEO_ONE_JOB_PER_DAY:'Batas 1 generate hari ini sudah digunakan.',VIDEO_POLL_UNAVAILABLE:'Status Hubmodel tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',VIDEO_RESULT_HOST_NOT_APPROVED:'Hasil Hubmodel tersedia, tetapi alamat unduhan belum disetujui.'};
+ const codes={VIDEO_NO_ACTIVE_KEY:'Tidak ada kunci Hubmodel yang aktif.',VIDEO_VIDEO_DISABLED:'Video belum diaktifkan. Jalankan konsol dengan STUDIO_OFFLINE=0.',VIDEO_MODEL_PROFILE_UNVERIFIED:'Model Hubmodel belum dikonfirmasi.',VIDEO_POLL_UNAVAILABLE:'Status Hubmodel tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',VIDEO_RESULT_HOST_NOT_APPROVED:'Hasil Hubmodel tersedia, tetapi alamat unduhan belum disetujui.'};
  return codes[error]||error;
 }
 async function sdLoad(){

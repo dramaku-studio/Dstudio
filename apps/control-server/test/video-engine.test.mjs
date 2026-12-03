@@ -26,12 +26,51 @@ test('uses saved Hubmodel key, persists same key id, polls by GET and blocks dup
  const t=await make({fetchImpl});try{
   const created=await t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'});assert.equal(created.status,'submitted');assert.equal(count,2);
   assert.equal((await t.engine.check(created.id)).status,'queued');assert.equal(count,3);
-  await assert.rejects(t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'}),{code:'VIDEO_ONE_JOB_PER_DAY'});
+  await assert.rejects(t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'}),{code:'VIDEO_DUPLICATE_JOB'});
   const restarted=t.makeEngine();await restarted.init();assert.equal((await restarted.list()).jobs[0].providerTaskId,'cgt-20261106000100-xyzz');
   assert.equal((await restarted.check(created.id)).status,'queued');assert.equal(count,5);
   const saved=JSON.parse(await readFile(join(t.root,'jobs','video-jobs.json')));assert.equal(saved.jobs[0].providerTaskId,'cgt-20261106000100-xyzz');
   assert.ok(!JSON.stringify(saved).includes('hubmodel-local-fake-key'));
  }finally{await t.close();}
+});
+test('tanpa batas harian: job kedua dengan input berbeda diizinkan di hari yang sama',async()=>{
+ // Kunci dibuat TANPA dailyLimit (default pool = 100) — di bawah aturan
+ // lama, cap harian maxDaily=1 menolak submit ke-2 dengan
+ // VIDEO_ONE_JOB_PER_DAY. Perintah Mas 3 Des 2026 08:54 WIB: tidak ada
+ // batasan job per hari; yang membatasi hanyalah saldo.
+ let n=0;const fetchImpl=async(url,opts)=>{if(String(url).endsWith('/v1/models'))return catalogFetch();if(opts.method==='POST')return Response.json({task_id:'cgt-nodaily-'+(++n)});return Response.json({data:{status:'QUEUED'}});};
+ const t=await make({fetchImpl});try{
+  const first=await t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  assert.equal(first.status,'submitted');
+  const second=await t.engine.submit({input:{...input,prompt:'A quiet harbour at dawn, fishing boats rocking gently'},consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  assert.equal(second.status,'submitted');
+  assert.notEqual(second.id,first.id);
+ }finally{await t.close();}
+});
+test('tanpa batas harian: pengaman konkurensi tetap — job ketiga yang masih terbuka ditolak VIDEO_ACCOUNT_FULL',async()=>{
+ // Mode managed (konsol live): 2 job terbuka = penuh. Setelah satu job
+ // dibatalkan, slot terbuka lagi — batasnya konkurensi, bukan harian.
+ const MODEL_S='seedance2.5-S（全参考）';
+ const root=await mkdtemp(join(tmpdir(),'ds-video-nodaily-'));
+ try{
+  const keys=createEncryptedKeyPools({file:join(root,'pool.enc.json'),key:randomBytes(32).toString('base64')});
+  await keys.add({group:'video',provider:'hubmodel',label:'Hubmodel test',secret:'hubmodel-local-fake-key-for-test'});
+  const catalogFetch=async()=>Response.json({data:[{id:MODEL_S}]});
+  const ledger={canSend:()=>true,hold(){},release(){},settle(){},lotForOwner:()=>null};
+  const engine=createVideoEngine({root:join(root,'jobs'),keyPool:keys,managed:true,creditLedger:ledger,
+   priceVideo:()=>({unitPrice:'0.35',blockSize:1,basis:'per-second',source:'test'}),
+   catalogFetch,enabled:true,capabilityVerified:true});
+  await engine.init();
+  await engine.configure({provider:'hubmodel',mode:'manual',manual:'hubmodel',limit:1,priority:1,enabled:true,quote:50000,credit:200000,revision:engine.control().revision});
+  const prompt=n=>({model:MODEL_S,mode:'text_to_video',prompt:'Klip uji konkurensi nomor '+n,ratio:'9:16',resolution:'720p',duration:5,assets:[]});
+  const j1=await engine.submit({input:prompt(1),consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  const j2=await engine.submit({input:prompt(2),consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  assert.equal(j1.status,'waiting');assert.equal(j2.status,'waiting');
+  await assert.rejects(engine.submit({input:prompt(3),consent:'I_ACCEPT_PROVIDER_CHARGES'}),{code:'VIDEO_ACCOUNT_FULL'});
+  await engine.cancel(j1.id,'local-admin');
+  const j3=await engine.submit({input:prompt(3),consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  assert.equal(j3.status,'waiting');
+ }finally{await rm(root,{recursive:true,force:true});}
 });
 test('uncertain submit leaves a durable, non-retryable task',async()=>{
  let hits=0;const fetchImpl=async(url,opts)=>{hits++;if(String(url).endsWith('/v1/models'))return catalogFetch();throw Error('network lost after provider accepted');};

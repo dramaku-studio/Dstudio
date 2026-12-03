@@ -15,7 +15,6 @@ import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpda
 import {createLocalVideoStore,RESULT_TTL_MS} from '../../packages/media/src/local-store.mjs';
 const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const jobId=/^[a-f0-9]{24}$/;
-const today=()=>new Date().toISOString().slice(0,10);
 const done=new Set(['ready','failed','expired','cancelled']);
 const importedTaskId=/^[a-zA-Z0-9][a-zA-Z0-9._-]{3,180}$/;
 const accepted=new Set(['waiting','submission_unknown','submitted','queued','running','download_pending','ready','failed','expired','cancelled']);
@@ -25,10 +24,9 @@ export function approvedVideoResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null}={}){
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
- if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw bad('VIDEO_DAILY_LIMIT_INVALID');
  const folder=resolve(root),index=join(folder,'video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
  const serial=fn=>{const r=chain.then(fn);chain=r.catch(()=>{});return r;};
  const preparePreview=browserVideo();
@@ -57,13 +55,11 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.video-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
  async function adapter(j){const provider=providerOf(j);const secret=await keyPool.getForInternalTask(j.keyId,'video',provider);return channelAdapter(provider,secret,channelFetch);}
  async function accounts(){const pool=await keyPool.list();return pool.pools.find(p=>p.id==='video')?.keys.filter(k=>k.provider==='hubmodel'&&k.enabled)||[];}
- const dailyCap=key=>key?.dailyLimit===null?null:maxDaily;
- const usedToday=()=>jobs.filter(j=>j.source!=='imported'&&j.createdAt.slice(0,10)===clock()).length;
- function checkDispatch(key,hash){
-  const cap=dailyCap(key);
-  if(cap!==null&&usedToday()>=cap)throw bad('VIDEO_ONE_JOB_PER_DAY',429);
-  const duplicate=jobs.some(j=>j.requestHash===hash&&(cap===null?!done.has(j.status):j.createdAt.slice(0,10)===clock()));
-  if(duplicate)throw bad('VIDEO_DUPLICATE_JOB',409);
+ // Tanpa batas harian (perintah Mas 3 Des 2026 08:54 WIB): yang membatasi
+ // hanyalah saldo user. checkDispatch kini hanya mencegah duplikat —
+ // request yang sama dengan job yang belum selesai tidak dikirim dua kali.
+ function checkDispatch(hash){
+  if(jobs.some(j=>j.requestHash===hash&&!done.has(j.status)))throw bad('VIDEO_DUPLICATE_JOB',409);
  }
  async function archive(j){
   if(!archiveVideo||j.assetId)return;
@@ -340,7 +336,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
   creditJob(id){const job=jobs.find(j=>j.id===id);return job?{released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
   pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
-  async list(owner=null){ready();const pool=await keyPool.preview('video','hubmodel');const keys=await accounts();return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:await this.channelModelIds('hubmodel'),autoActivation:false,configured:keys.length>0,maxDaily:dailyCap(pool.selected),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 · katalog live; kontrak terverifikasi 2026-12-01',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
+  async list(owner=null){ready();const keys=await accounts();return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:await this.channelModelIds('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 · katalog live; kontrak terverifikasi 2026-12-01',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
   // Import a task already created on Hubmodel. Only GET status and GET media; no billable POST.
   async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('VIDEO_READ_ONLY_IMPORT_DISABLED',403);
    if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('VIDEO_TASK_ID_INVALID',422);
@@ -389,7 +385,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
     if(managed&&(!route.enabled||(control.mode==='manual'&&provider!==control.manual)))throw bad('VIDEO_ROUTE_DISABLED',409);
     if(provider!=='hubmodel')throw bad('VIDEO_ROUTE_DISABLED',409);
     const {selected}=await keyPool.preview('video',provider);if(!selected)throw bad('VIDEO_NO_ACTIVE_KEY',409);
-    if(!managed)checkDispatch(selected,plan.requestHash);
+    if(!managed)checkDispatch(plan.requestHash);
     if(managed){
      const dup=jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j));
      if(dup)return pub(dup);

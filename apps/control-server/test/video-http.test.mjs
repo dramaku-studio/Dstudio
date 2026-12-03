@@ -65,7 +65,12 @@ test('Hubmodel local HTTP: authenticated paid POST > status GET > verified MP4 d
   }
   assert.equal((await h.binary(path,{range:'bytes='+raw.length+'-'})).status,416);
   assert.deepEqual(h.getStats(),{posts:1,polls:1,downloads:1});
-  assert.equal((await h.call('/api/video/submit','POST',{input,consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,429);
+  // Tanpa batas harian (perintah Mas 3 Des 2026 08:54 WIB): submit ulang
+  // input yang sama setelah job pertama selesai diizinkan — job baru,
+  // bukan 429. Duplikat hanya ditolak selagi job yang sama masih terbuka.
+  const resubmit=await h.call('/api/video/submit','POST',{input,consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  assert.equal(resubmit.status,201);
+  assert.notEqual(resubmit.data.job.id,task);
  }finally{await h.close();}
 });
 
@@ -93,7 +98,6 @@ test('Import Hubmodel task by ID: authenticated GET-only recovery, no billable P
   const imported=await call('/api/video/import','POST',{providerTaskId:task,keyId:before.data.availableAccounts[0].id});
   assert.equal(imported.status,201);assert.equal(imported.data.job.status,'ready');assert.equal(imported.data.job.source,'imported');
   assert.equal(imported.data.job.providerTaskId,task);assert.equal(imported.data.job.resultHost,'video.cdn.example');
-  assert.equal((await call('/api/video/status')).data.usedToday,0);
   assert.equal((await call('/api/video/submit','POST',{input,consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);
   const same=await call('/api/video/import','POST',{providerTaskId:task});assert.equal(same.data.job.id,imported.data.job.id);
   const res=await fetch(base+`/api/video/jobs/${imported.data.job.id}/media`,{headers:{cookie}});assert.equal(res.status,200);
