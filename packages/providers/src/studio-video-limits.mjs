@@ -1,6 +1,6 @@
 export const studioVideoModels=Object.freeze(['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）']);
 export function validateStudioVideoReferences(input,resolveAsset){
- if(!studioVideoModels.includes(input?.model))return null;
+ if(input?.model!=='dramasaku-seedance-2.5'&&!studioVideoModels.includes(input?.model))return null;
  let seconds=0,bytes=0;
  const fail=code=>{throw Object.assign(Error(code),{code,status:422});};
  for(const ref of input.assets||[]){

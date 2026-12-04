@@ -11,3 +11,7 @@ for(const model of studioVideoModels)test('combined video budget uses trusted re
  delete assets.b.inspected;assert.throws(()=>compileVideo(input,resolve),{code:'STUDIO_VIDEO_METADATA_REQUIRED'});
  assert.throws(()=>compileVideo({...input,model:'HT2.5-720p'},resolve),{code:'VIDEO_MODEL_NOT_DOCUMENTED'});
 });
+test('Auto checks budget before selecting any fallback route',()=>{
+ const input={model:'dramasaku-seedance-2.5',duration:30,assets:[{assetId:'a',role:'reference_video'}]};
+ assert.throws(()=>validateStudioVideoReferences(input,()=>({kind:'video',inspected:true,bytes:10000001,durationSeconds:30})),{code:'STUDIO_VIDEO_TOTAL_BYTES'});
+});

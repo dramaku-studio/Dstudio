@@ -1,3 +1,4 @@
+import {validateStudioVideoReferences} from '../../packages/providers/src/studio-video-limits.mjs';
 import {browserVideo} from '../../packages/media/src/browser-video.mjs';
 import {openVideoLedger} from './video-ledger.mjs';
 // Dramasaku video engine (Hubmodel saja). Manual paid submission with
@@ -266,6 +267,7 @@ export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetc
    return live.filter((id)=>modelEnabled(control.routes[provider],id));
   },
   async prepare(input,resolver=resolveAsset,options={}){
+   validateStudioVideoReferences(input,resolver);
    if(input?.model!=='dramasaku-seedance-2.5'){
     // Model yang sakelar admin-nya OFF tidak bisa dipakai (§5.3) — sama
     // seperti model yang tidak ada di katalog live key.
