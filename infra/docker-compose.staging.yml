@@ -1,0 +1,35 @@
+# Reference Coolify / Linux staging compose for Dramasaku Studio (f14f694 baseline).
+# - Single instance per persistent volume (/data) and SQLite database.
+# - Do NOT commit real secrets; inject all secrets via Coolify Environment Variables.
+# - Paid generation remains strictly LOCKED (internalTeam: true, HUBMODEL_WALLET_UNVERIFIED).
+services:
+  dramasaku-staging:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    deploy:
+      replicas: 1
+    ports:
+      # Loopback-only host bind if behind host reverse proxy / Cloudflare Tunnel.
+      # In Coolify, remove host ports and let Coolify Traefik route to internal port 4184.
+      - "127.0.0.1:${PORT:-4184}:4184"
+    environment:
+      PORT: "${PORT:-4184}"
+      STUDIO_OFFLINE: "1"
+      DRAMASAKU_DATA_DIR: "/data"
+      DRAMASAKU_CONTAINER_BIND: "1"
+      DRAMASAKU_PUBLIC_ORIGIN: "${DRAMASAKU_PUBLIC_ORIGIN:?set exact https:// origin without trailing slash}"
+      DRAMASAKU_LOCAL_ADMIN_TOKEN: "${DRAMASAKU_LOCAL_ADMIN_TOKEN:?set 20+ char secret}"
+      DRAMASAKU_VAULT_KEY_B64: "${DRAMASAKU_VAULT_KEY_B64:?set 32-byte base64 secret}"
+      # One-time bootstrap password (12+ chars, letter+number+symbol, NOT 654321).
+      # Remove from Coolify env after first successful boot once /data/team-password.json exists.
+      DRAMASAKU_INITIAL_TEAM_PASSWORD: "${DRAMASAKU_INITIAL_TEAM_PASSWORD:-}"
+      DRAMASAKU_HUBMODEL_MEDIA_HOSTS: "${DRAMASAKU_HUBMODEL_MEDIA_HOSTS:-}"
+      DRAMASAKU_PAYLOAD_SHAPE: "${DRAMASAKU_PAYLOAD_SHAPE:-content}"
+    volumes:
+      - dramasaku_staging_data:/data
+
+volumes:
+  dramasaku_staging_data:
