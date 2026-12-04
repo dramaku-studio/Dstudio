@@ -25,7 +25,8 @@ export function createImageEngine({keyPools,capabilities,fetchImpl=fetch}={}){
    let response;
    try{
     response=await fetchImpl(plan.endpoint,{method:'POST',headers:{authorization:'Bearer '+secret,...headers},body,redirect:'manual',signal:AbortSignal.timeout(120000)});
-   }catch{throw fail('IMAGE_PROVIDER_UNAVAILABLE',502);}
+   }catch{throw fail('IMAGE_SUBMISSION_UNKNOWN',502);}
+   if(response.status>=500)throw fail('IMAGE_SUBMISSION_UNKNOWN',502);
    if(response.status!==200)throw fail(response.status===402?'IMAGE_PROVIDER_BALANCE':'IMAGE_PROVIDER_FAILED',502);
    let data;
    try{data=await response.json();}catch{throw fail('IMAGE_PROVIDER_INVALID',502);}

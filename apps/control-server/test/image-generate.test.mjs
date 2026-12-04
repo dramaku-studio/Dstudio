@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,rename,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -78,19 +78,40 @@ test('image HTTP: status live, generate hold -> settle Rp548 -> aset tersimpan',
   assert.ok(assets.json.assets.some(a=>a.id===gen.json.asset.id),'gambar hasil harus ada di Aset');
  }finally{await h.close();}
 });
-test('image HTTP: tanpa consent 403; provider gagal = dana dilepas, saldo utuh',async()=>{
+test('image HTTP: tanpa consent 403; timeout ambigu mempertahankan hold tanpa submit ulang',async()=>{
  const h=await httpHarness({imageFetch:async()=>{throw Error('provider down');}});try{
   await h.auth('/api/key-pools',{group:'video',provider:'hubmodel',label:'Hubmodel',secret:'mock-hubmodel-image-secret-123456',dailyLimit:100,priority:1});
   await h.auth('/api/credits/fund',{owner:'local-admin',kind:'allocation',amount:10000,reference:'TES-IMG-002'});
   const noConsent=await h.auth('/api/images/generate',{input:{model:'gpt-image-2',prompt:'x'},consent:'NO'});
   assert.equal(noConsent.status,403);assert.equal(noConsent.json.error,'PAID_CONSENT_REQUIRED');
   const failed=await h.auth('/api/images/generate',{input:{model:'gpt-image-2',prompt:'Ruangan merah'},consent:'I_ACCEPT_PROVIDER_CHARGES'});
-  assert.equal(failed.status,502);assert.equal(failed.json.error,'IMAGE_PROVIDER_UNAVAILABLE');
+  assert.equal(failed.status,502);assert.equal(failed.json.error,'IMAGE_SUBMISSION_UNKNOWN');
   const me=await h.auth('/api/credits/me');
-  assert.equal(me.json.available,10000,'dana yang ditahan harus dilepas saat generate gagal');
-  assert.equal(me.json.held,0);
+  assert.equal(me.json.available,10000-548);
+  assert.equal(me.json.held,548);
+  const jobs=await h.auth('/api/images/jobs');assert.equal(jobs.json.jobs[0].state,'submission_unknown');
   const admin=await h.auth('/api/credits/admin');
   assert.equal(admin.json.usage.filter(u=>u.studio==='image').length,1);
-  assert.equal(admin.json.usage.find(u=>u.studio==='image').state,'released');
+  assert.equal(admin.json.usage.find(u=>u.studio==='image').state,'pending');
+ }finally{await h.close();}
+});
+
+test('image HTTP restores received output on reload after gallery storage failure, no second provider call',async()=>{
+ let h,submits=0;
+ h=await httpHarness({imageFetch:async()=>{
+  submits++;const idx=join(h.root,'seedance-assets','index.json');await rename(idx,idx+'.saved');await mkdir(idx);
+  return Response.json({data:[{b64_json:pngB64}]});
+ }});
+ try{
+  await h.auth('/api/key-pools',{group:'video',provider:'hubmodel',label:'Fixture',secret:'mock-hubmodel-recovery-fixture'});
+  await h.auth('/api/credits/fund',{owner:'local-admin',kind:'allocation',amount:10000,reference:'FIXTURE-RECOVERY'});
+  const result=await h.auth('/api/images/generate',{input:{model:'gpt-image-2',prompt:'Test recovery'},consent:'I_ACCEPT_PROVIDER_CHARGES'});
+  assert.equal(result.status,202);assert.equal(result.json.state,'result_received');
+  assert.equal((await h.auth('/api/seedance/assets')).json.assets.length,0);
+  const idx=join(h.root,'seedance-assets','index.json');await rm(idx,{recursive:true});await rename(idx+'.saved',idx);
+  const jobs=await h.auth('/api/images/jobs');assert.equal(jobs.json.jobs[0].state,'ready');
+  await h.auth('/api/images/jobs');assert.equal(submits,1);
+  assert.equal((await h.auth('/api/seedance/assets')).json.assets.length,1);
+  const account=(await h.auth('/api/credits/me')).json;assert.equal(account.spent,548);assert.equal(account.held,0);
  }finally{await h.close();}
 });

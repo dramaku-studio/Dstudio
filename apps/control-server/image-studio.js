@@ -1,8 +1,6 @@
-/** Studio Gambar Dramasaku — prompt terstruktur + slot referensi + generate sinkron via Hubmodel.
- * Model tetap gpt-image-2, ukuran 1024x1024, Rp548/gambar. Generate sinkron sekali jalan:
- * POST /api/images/generate mengembalikan 201 {asset, charged}; tidak ada job, polling,
- * preview, atau riwayat job gambar. Hasil langsung jadi aset pustaka biasa (retensi 72 jam).
- * Tanpa provider lain, tanpa model lain, tanpa TTS di jalur ini.
+/** Studio Gambar Dramasaku. Received results can be recovered locally after
+ * storage failure; an ambiguous provider response must never be resent.
+ * Normal team startup keeps paid dispatch locked pending wallet/pricing evidence.
  */
 (async () => {
   const [
@@ -374,9 +372,15 @@
       const status = await api("/api/image/status");
       if (owner !== projectId) return;
       live = status;
+      const history=await api('/api/images/jobs');
+      if(owner!==projectId)return;
+      const pending=history.jobs?.find(j=>['submission_unknown','result_received'].includes(j.state));
+      if(pending)$("image-status").textContent=pending.state==='submission_unknown'?'Status provider belum pasti. Jangan Generate ulang; penanggung jawab perlu memeriksa job '+pending.id:'Hasil provider diterima; Studio sedang memulihkan aset. Jangan Generate ulang. Job '+pending.id;
       $("image-engine-status").textContent = status.liveAvailable
         ? "Generate gambar siap · " + MODEL + " · " + SIZE + " · Rp" + PRICE_RP + "/gambar."
-        : status.configured
+        : status.reason==='HUBMODEL_WALLET_UNVERIFIED'
+          ? "Saldo dompet dan tarif Hubmodel belum terverifikasi. Generate terkunci."
+          : status.configured
           ? "Kunci gambar belum terhubung. Periksa Kunci API."
           : "Generate gambar belum tersedia. Periksa Kunci API.";
       paint();
@@ -432,10 +436,12 @@
         )
       )
         return;
-      const { asset, charged } = await api("/api/images/generate", {
+      const { asset, charged, jobId, state } = await api("/api/images/generate", {
         method: "POST",
         body,
       });
+      if(state==='result_storage_failed'){ $("image-status").textContent="Provider mengembalikan hasil, tetapi penyimpanan Studio gagal. Jangan Generate ulang; hubungi penanggung jawab. Job "+jobId; return; }
+      if(state==='result_received'){ $("image-status").textContent="Provider sudah mengembalikan hasil. Aset menunggu pemulihan lokal; jangan Generate ulang. Job "+jobId; return; }
       showResult(asset);
       $("image-status").textContent =
         "Gambar AI tersimpan di Aset. Biaya Rp" +
@@ -444,7 +450,7 @@
       await sdRefresh();
     } catch (e) {
       $("image-status").textContent =
-        "Gambar AI belum dibuat: " +
+        (e.message==='IMAGE_SUBMISSION_UNKNOWN'?"Status provider belum dapat dipastikan. Jangan Generate ulang; minta penanggung jawab memeriksa job. ":"Gambar AI belum selesai: ") +
         (window.dramasakuCredits?.error?.(e.message) || message(e));
     } finally {
       sending = false;

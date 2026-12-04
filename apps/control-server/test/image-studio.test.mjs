@@ -207,7 +207,8 @@ test("porting: tidak ada string Aragi/888api di file gambar", async () => {
   const studio = await readFile(new URL("../image-studio.js", import.meta.url), "utf8");
   assert.match(studio, /window\.DramasakuImageStudio/);
   assert.doesNotMatch(studio, /window\.AragiImageStudio/);
-  assert.doesNotMatch(studio, /\/api\/images\/jobs|\/api\/images\/preview/);
+  assert.doesNotMatch(studio, /\/api\/images\/preview/);
+  assert.match(studio, /\/api\/images\/jobs/);
   assert.match(studio, /dramasaku-gambar-/);
   assert.match(studio, /\/api\/images\/generate/);
   assert.match(studio, /\/api\/image-studio\/import/);

@@ -1,3 +1,4 @@
+import {createImageResults} from './image-results.mjs';
 import {hubmodelWalletStatus,teamMutationError,retiredVideoModels} from './internal-team.mjs';
 import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
@@ -97,6 +98,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,internalTeam=fals
  // ada route aktif, dipakai provider manual yang dipilih admin.
  const creativeRouteProviders=()=>{const policy=videoEngine.control();const ordered=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)).sort((a,b)=>a.priority-b.priority).map(r=>r.id);return ordered.length?ordered:[policy.manual??'hubmodel'];};
  const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,routeProviders:creativeRouteProviders});
+ const imageResults=createImageResults({root:join(dirname(vaultFile),'image-results'),saveAsset:(...args)=>seedance.addAsset(...args),settle:record=>credits.settle({job:record.id,method:'invoice',evidence:record.requestHash,rupiah:record.charged})});
  const imageEngine=createImageEngine({keyPools,capabilities:studioCapabilities,fetchImpl:imageFetchImpl});
  const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,maxDaily:1});
  const production=createProductionStore({root:resolve(dirname(vaultFile),'production'),workspace,assets:seedance});
@@ -423,6 +425,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,internalTeam=fals
      const imported=await edit(()=>workspace.importPortable(input.project,{replace:input.replace===true,expectedCurrentInputHash:input.expectedCurrentInputHash??null}));return send(200,{workspace:imported});
    }
    if(req.method==='GET'&&p==='/api/image/status'){const st=await studioCapabilities.status({service:'image'});const live=st.configured&&st.state==='connected'&&st.models.length>0;return send(200,{liveAvailable:!internalTeam&&live,configured:st.configured,provider:st.provider,models:st.models,paidCalls:!!(!internalTeam&&managedVideo&&live),reason:internalTeam?'HUBMODEL_WALLET_UNVERIFIED':live?'':st.configured?'IMAGE_MODEL_NOT_AVAILABLE':'IMAGE_NO_ACTIVE_KEY'});}
+   if(req.method==='GET'&&p==='/api/images/jobs'){const projectId=await currentProject();return send(200,{jobs:(await imageResults.recoverAll()).filter(j=>!j.projectId||j.projectId===projectId)});}
    if(req.method==='POST'&&p==='/api/images/generate'){
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');
      const body=await readJson(16000);
@@ -431,12 +434,20 @@ export function createLocalConsole({host='127.0.0.1',port=4184,internalTeam=fals
      const spec={studio:'image',provider:'hubmodel',model:'gpt-image-2'};
      const cap=credits.estimate(spec);
      credits.hold(jobId,'local-admin',spec,cap);
+     let providerSucceeded=false;
      try{
+       await imageResults.begin({id:jobId,projectId:await currentProject(),charged:cap});
        const result=await imageEngine.generate({input:body.input,consent:body.consent,resolveAsset:id=>seedance.resolveAsset(id),readAsset:id=>seedance.readAsset(id)});
-       credits.settle({job:jobId,method:'invoice',evidence:result.requestHash,rupiah:cap});
-       const asset=await seedance.addAsset(result.bytes,'dramasaku-gambar.png',{projectId:await currentProject()});
-       return send(201,{asset,charged:cap});
-     }catch(e){credits.release(jobId);throw e;}
+       providerSucceeded=true;
+       const saved=await imageResults.finish(jobId,result);
+       return send(201,{asset:saved.asset,charged:cap,jobId});
+     }catch(e){
+       if(providerSucceeded)return send(202,{jobId,state:e.code==='IMAGE_RESULT_PERSIST_FAILED'?'result_storage_failed':'result_received',error:e.code==='IMAGE_RESULT_PERSIST_FAILED'?e.code:'IMAGE_ASSET_RECOVERY_PENDING'});
+       const ambiguous=['IMAGE_SUBMISSION_UNKNOWN','IMAGE_PROVIDER_INVALID'].includes(e.code);
+       await imageResults.failed(jobId,ambiguous).catch(()=>{});
+       if(!ambiguous)credits.release(jobId);
+       throw e;
+     }
    }
    if(req.method==='GET'&&p==='/api/seedance/catalog')return send(200,catalogWithShortInfo());
    if(req.method==='GET'&&p==='/api/tts/status'){const state=await tts.list(),projectId=await currentProject();state.jobs=state.jobs.filter(j=>!j.projectId||j.projectId===projectId);return send(200,state);}
@@ -577,6 +588,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,internalTeam=fals
   }catch(e){const expected=['SECRET_INVALID','INVALID_PROVIDER_SLOT','INVALID_STATE','INVALID_ACTION','VAULT_FORMAT_INVALID'];return fail(e.status||(e.name==='DomainError'||expected.includes(e.code||e.message)?422:500),e.code||'SERVER_ERROR');}
  });
  async function cleanAssets(){
+  if(managedVideo)await imageResults.recoverAll();
   await seedance.expireAssets(production.isRenderSource);
   await videoEngine.expireResults();
   await production.expireRenders();
@@ -591,6 +603,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,internalTeam=fals
     if(!job||job.released)credits.release(u.job);
    }
   }
+  if(managedVideo)await imageResults.recoverAll({startup:true});
   await cleanAssets();
   await new Promise(resolve=>server.listen(port,host,resolve));
   let timer;
