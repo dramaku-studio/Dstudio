@@ -307,9 +307,11 @@
     {orderChecked:state.orderChecked});
    update();
   }
-  async function loadData(){
-   await Promise.all([getStatus(),getControl(),getBalance()]);
-   recompute();
+  let dataPending=null;
+  function loadData(){
+   if(dataPending)return dataPending;
+   dataPending=Promise.all([getStatus(),getControl(),getBalance()]).then(recompute).finally(()=>{dataPending=null;});
+   return dataPending;
   }
   function schedulePreview(immediate){
    if(state.previewTimer){clearTimeout(state.previewTimer);state.previewTimer=null;}
@@ -324,12 +326,14 @@
     const p=typeof state.input.prompt==='string'?state.input.prompt:'';
     if(!p.trim()||p.length>20000||!state.input.model){recompute();return;}
     state.previewBusy=true;
+    const requestedHash=state.hash,requestedInput=state.input;
     try{
-     const result=await options.preview(state.input);
-     state.preview=result;state.previewError=null;state.previewHash=state.hash;
-    }catch(e){state.preview=null;state.previewError=e;state.previewHash='';}
+     const result=await options.preview(requestedInput);
+     if(requestedHash===state.hash){state.preview=result;state.previewError=null;state.previewHash=requestedHash;}
+    }catch(e){if(requestedHash===state.hash){state.preview=null;state.previewError=e;state.previewHash='';}}
     finally{state.previewBusy=false;}
     recompute();
+    if(requestedHash!==state.hash)schedulePreview(true);
    };
    if(immediate)run();
    else state.previewTimer=setTimeout(run,DEBOUNCE_MS);

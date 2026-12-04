@@ -265,7 +265,7 @@
       },
       onBlockedChange: (blocked) => {
         motionGateBlocked = blocked;
-        paint();
+        paint(false);
         if (
           typeof window !== "undefined" &&
           typeof window.dramasakuEngineReadinessUpdate === "function"
@@ -322,7 +322,7 @@
         : "Generate satu video gerak memerlukan konfirmasi biaya.",
     );
   }
-  function paint() {
+  function paint(refreshGate = true) {
     banner();
     $("motion-reference-controls").hidden = mode === "camera";
     const model = state?.catalog.models.find(
@@ -366,8 +366,10 @@
     // One Gate (Tugas 5.3): panel di atas tombol; blokir panel dilipat ke
     // tombol Hasilkan Gerak (cek merah -> tombol mati). paint() dipanggil
     // tiap perubahan input, jadi panel terhitung ulang bersama UI.
-    mountMotionGatePanel();
-    motionGatePanel?.refresh();
+    if (refreshGate) {
+      mountMotionGatePanel();
+      motionGatePanel?.refresh();
+    }
     if (motionGateBlocked) $("motion-generate").disabled = true;
   }
   function modelOptions() {

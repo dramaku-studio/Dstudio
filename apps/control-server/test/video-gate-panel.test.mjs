@@ -354,3 +354,12 @@ test('redesain sidebar Tugas 2: registry panels + register()',async()=>{
   await tick(50);
   panel.destroy();
 });
+
+ test('stale quote cannot authorize changed input; newest input is quoted next',async()=>{
+ const {sandbox}=buildSandbox();let input={...GOOD_INPUT};const pending=[];
+ const panel=sandbox.dramasakuVideoGatePanel.create({getContainer:()=>makeEl(),getInput:()=>input,preview:i=>new Promise(resolve=>pending.push({i,resolve})),getStatus:()=>GOOD_STATUS,getControl:()=>GOOD_CONTROL,getBalance:()=>GOOD_BALANCE});
+ await tick();input={...input,duration:10};panel.refresh(true);
+ pending[0].resolve({...GOOD_PREVIEW,estimate:111,input:pending[0].i});await tick();
+ assert.notEqual(panel.evaluation.estimate,111);assert.equal(panel.blocked,true);assert.equal(pending.length,2);
+ pending[1].resolve({...GOOD_PREVIEW,estimate:222,input:pending[1].i});await tick();assert.equal(panel.evaluation.estimate,222);panel.destroy();
+ });

@@ -120,7 +120,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
-    if(!managedVideo)return {...data,...visibility,serverPolling:true};
+    if(!managedVideo)return {...data,...visibility,catalogModels:data.availableModels,serverPolling:true};
     const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))
       .sort((a,b)=>a.priority-b.priority);
     const ids=await Promise.all(routes.map(r=>videoEngine.channelModelIds(r.id)));
@@ -130,7 +130,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     const automaticFormat=variants.length?{...variants[0],id:'dramasaku-seedance-2.5',label:'Seedance 2.5 · Admin routing',
       resolutions:[...new Set(variants.flatMap(m=>m.resolutions))],variants,shortInfo:modelShortInfo({id:'dramasaku-seedance-2.5'})}:null;
     if(automaticFormat)availableModels.push(automaticFormat.id);
-    return {...data,...visibility,availableModels,automaticFormat,activeProvider:routes[0]?.id??policy.manual,enabled:Boolean(videoEnabled&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,serverPolling:true};
+    return {...data,...visibility,catalogModels:data.availableModels,availableModels,automaticFormat,activeProvider:routes[0]?.id??policy.manual,enabled:Boolean(videoEnabled&&availableModels.length),credentialVerified:data.availableModels.length>0,configured:data.configured,serverPolling:true};
  }
  const localTools=()=>Promise.all(['ffmpeg','ffprobe'].map(async command=>{
   try{

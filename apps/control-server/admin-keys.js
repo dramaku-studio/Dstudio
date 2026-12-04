@@ -1,3 +1,31 @@
+function keyFormError(code){
+ const messages={
+  REQUEST_TIMEOUT_UNKNOWN:'Status penyimpanan belum dapat dipastikan. Muat ulang daftar kunci sebelum mencoba lagi; jangan tambahkan ulang jika kunci sudah tercantum.',
+  DUPLICATE_PROVIDER_KEY:'Kunci ini sudah tersimpan untuk penyedia tersebut. Periksa kartu kunci yang ada; jangan tambahkan ulang.',
+  INVALID_KEY_SECRET:'Format kunci belum valid. Tempel kunci API lengkap tanpa membagikannya di chat.',
+  INVALID_KEY_LABEL:'Nama kunci harus berisi 2–80 karakter.',
+  KEY_INPUT_INVALID:'Periksa layanan, penyedia, dan isian kunci, lalu simpan kembali.',
+  KEY_PROVIDER_REQUIRED:'Pilih layanan dan penerbit kunci ini, lalu simpan.',
+  AUTH_REQUIRED:'Sesi berakhir. Masuk kembali, lalu periksa daftar kunci sebelum menyimpan ulang.',
+  CSRF_DENIED:'Sesi formulir sudah berubah. Muat ulang halaman dan masuk kembali bila diminta; periksa daftar kunci sebelum menyimpan ulang.',
+  INVALID_DAILY_LIMIT:'Periksa batas permintaan harian pada pengaturan lanjutan.',
+  INVALID_PRIORITY:'Pilih prioritas antara 1 dan 10.',
+  KEY_POOL_FULL:'Daftar kunci penuh. Periksa kunci yang sudah ada sebelum menambahkan kunci baru.',
+  KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa kunci yang sama.',
+  KEY_CHECK_UNAVAILABLE:'Koneksi belum dapat diperiksa. Coba Periksa Koneksi lagi nanti; status kunci belum terverifikasi.',
+  KEY_CHECK_REDIRECT_REFUSED:'Alamat pemeriksaan dialihkan. Periksa pengaturan penyedia; kunci tidak dikirim ke alamat lain.'
+ };
+ return messages[code]||'Status belum dapat dipastikan. Muat ulang daftar kunci sebelum mencoba lagi. Jangan kirim ulang kunci secara berulang.';
+}
+function keyConnectionMessage(result){
+ if(result.state==='connected'){
+  const matched=(result.matchingVideoModels||[]).length;
+  return `Katalog terhubung. ${result.modelCount} model terbaca; ${matched} cocok profil video. `+(matched?'Periksa model, saldo, dan estimasi sebelum Generate.':'Periksa dukungan model pada akun Hubmodel sebelum Generate.')+' Pemeriksaan ini tidak menjalankan generate.';
+ }
+ if(result.state==='rejected')return 'Kunci ditolak atau izin katalog tidak tersedia. Periksa akun dan izin kunci di Hubmodel, lalu Periksa Koneksi kembali. Tidak ada generate yang dijalankan.';
+ if(result.state==='rate_limited')return 'Penyedia membatasi pemeriksaan. Tunggu sebelum Periksa Koneksi lagi. Tidak ada generate yang dijalankan.';
+ return 'Koneksi belum terverifikasi. Periksa akun dan coba Periksa Koneksi lagi nanti. Tidak ada generate yang dijalankan.';
+}
 // CP-012: Two independent encrypted key groups, with provider-aware dry-run routing.
 let keyPoolData=null;
 // Router B Fase 1 (B.3 butir 1): hasil Periksa Koneksi tampil di kartu key.
@@ -17,8 +45,13 @@ function keyCheckNote(card,result,key){
   card.append(note);
  }
 }
-async function keyPoolsLoad(){
- await loadVideoControl();
+let keyPoolLoadPromise=null;
+function keyPoolsLoad(){
+ if(keyPoolLoadPromise)return keyPoolLoadPromise;
+ keyPoolLoadPromise=renderKeyPools().finally(()=>{keyPoolLoadPromise=null;});
+ return keyPoolLoadPromise;
+}
+async function renderKeyPools(){
  keyPoolData=await api('/api/key-pools');
  const target=$('pool-list');target.replaceChildren();
  const entries=keyPoolData.pools.flatMap(p=>p.keys);
@@ -45,17 +78,16 @@ async function keyPoolsLoad(){
    check.addEventListener('click',async()=>{
     check.disabled=true;$('pool-message').textContent='Memeriksa katalog provider...';
     try{const result=await api('/api/key-pools/test',{method:'POST',body:{keyId:key.id}});
-     const matched=(result.matchingVideoModels||[]).length;
-     const summary=result.state==='connected'?`Terhubung. ${result.modelCount} model terbaca \u00b7 Cocok profil video: ${matched}.`+(matched?' Profil video cocok; kesiapan mengikuti kelompok dan kuota.':' Profil video belum cocok; generate video tetap terkunci.')+(key.group==='creative'?' Layanan kreatif memakai provider aktif.':'')+' Rincian ada di kartu kunci ini.':result.state==='rejected'?'Key ditolak atau tidak memiliki izin membaca katalog. Generate tetap nonaktif.':'Penyedia membatasi request. Tunggu sebelum memeriksa lagi; tidak ada generate baru.';
+     const summary=keyConnectionMessage(result);
      $('pool-message').textContent=summary;keyCheckNote(card,{...result,message:summary},key);noteProviderCheck(key.provider,result);
-    }catch(e){const message={KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa key yang sama.',KEY_CHECK_UNAVAILABLE:'Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.',KEY_CHECK_REDIRECT_REFUSED:'Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain.'};const text=message[e.message]||'Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.';$('pool-message').textContent=text;keyCheckNote(card,{state:'error',message:text},key);noteProviderCheck(key.provider,{state:'error'});}
-    finally{check.disabled=!key.enabled;await sdRenderLiveJobs();}
+    }catch(e){const text=keyFormError(e.message);$('pool-message').textContent=text;keyCheckNote(card,{state:'error',message:text},key);noteProviderCheck(key.provider,{state:'error'});}
+    finally{check.disabled=!key.enabled;await sdRenderLiveJobs().catch(()=>{});}
    });actions.append(check);
   }
   actions.append(pill,toggle,remove);card.append(info,actions);target.append(card);
  }
  keyFormState();window.DramasakuLang?.apply();
- refreshProviderCards().catch(()=>{});
+ refreshVideoControl();
 }
 function keyFormState(){
  const group=$('pool-group').value,providers=$('pool-provider');
@@ -67,21 +99,25 @@ function keyFormState(){
  if(policy)$('pool-strategy').value=policy.strategy;
 }
 for(const id of ['pool-group','pool-provider'])$(id).onchange=()=>{keyFormState();$('pool-message').textContent='';$('pool-preview-result').textContent='';};
+let keySaveVersion=0;
 $('keypool-form').addEventListener('submit',async event=>{
  event.preventDefault();const button=$('pool-save');if(button.disabled)return;
+ const version=++keySaveVersion;
  const group=$('pool-group').value,provider=$('pool-provider').value,secret=$('pool-secret').value.trim();
- button.disabled=true;
+ button.disabled=true;button.textContent='Menyimpan…';$('pool-message').textContent='Menyimpan kunci…';
+ let saved=false;
  try{
-  if(group==='auto')await api('/api/key-pools',{method:'POST',body:{secret}});
-  else{
-   const label=$('pool-label').value.trim()||$('pool-group').selectedOptions[0].textContent;
-   const dailyLimit=group==='video'&&provider==='hubmodel'&&!$('pool-advanced').open?null:Number($('pool-limit').value);
-   const result=await api('/api/key-pools',{method:'POST',body:{group,provider,label,secret,dailyLimit,priority:Number($('pool-priority').value),enabled:true}});
-   $('pool-message').textContent='Kunci tersimpan.'+(result.connection?' · '+result.connection.state:'');
-  }
-  $('pool-secret').value='';$('pool-label').value='';if(group==='auto')$('pool-message').textContent='Kunci tersimpan.';
-  await keyPoolsLoad();await Promise.all([ttsLoad(),sdRenderLiveJobs({selectAvailableModel:true})]);
- }catch(e){if(e.message==='KEY_PROVIDER_REQUIRED'){$('pool-message').textContent='Pilih layanan dan penerbit kunci ini, lalu simpan.';$('pool-group').focus();}else $('pool-message').textContent=e.message;}finally{button.disabled=false;}
+  const label=$('pool-label').value.trim()||$('pool-group').selectedOptions[0].textContent;
+  const dailyLimit=group==='video'&&provider==='hubmodel'&&!$('pool-advanced').open?null:Number($('pool-limit').value);
+  await api('/api/key-pools',{method:'POST',body:{group,provider,label,secret,dailyLimit,priority:Number($('pool-priority').value),enabled:true}});
+  saved=true;$('pool-secret').value='';$('pool-label').value='';
+  $('pool-message').textContent='Kunci tersimpan. Belum terverifikasi; klik Periksa Koneksi pada kartu kunci.';
+ }catch(e){$('pool-message').textContent=keyFormError(e.message);}
+ finally{button.disabled=false;button.textContent='Tambahkan Kunci';}
+ if(saved){
+  try{await keyPoolsLoad();}
+  catch{if(version===keySaveVersion)$('pool-message').textContent='Kunci tersimpan, tetapi panel belum diperbarui. Muat ulang daftar kunci lalu klik Periksa Koneksi; jangan tambahkan ulang.';}
+ }
 });
 $('pool-policy-save').addEventListener('click',async()=>{
  try{await api('/api/key-pools/policy',{method:'POST',body:{group:$('pool-group').value,strategy:$('pool-strategy').value}});
@@ -151,7 +187,13 @@ function noteProviderCheck(provider,result){
  if(!provider||!result)return;
  window.dramasakuProviderChecks[provider]={state:result.state,modelCount:result.modelCount,matchingVideoModels:result.matchingVideoModels,modelIds:result.modelIds};
 }
-async function loadVideoControl() {
+let videoControlLoadPromise=null;
+function loadVideoControl(){
+ if(videoControlLoadPromise)return videoControlLoadPromise;
+ videoControlLoadPromise=loadVideoControlSnapshot().finally(()=>{videoControlLoadPromise=null;});
+ return videoControlLoadPromise;
+}
+async function loadVideoControlSnapshot() {
   // Router B Fase 1 (B1): sisa anggaran tampil-saja dari lot — sinkronkan dulu
   // supaya angka yang tampil tidak basi. Best-effort: kalau sinkron gagal,
   // tampilkan nilai tersimpan seperti sebelumnya.
@@ -280,11 +322,9 @@ async function checkProviderConnection(provider){
  try{
   const result=await api("/api/key-pools/test",{method:"POST",body:{keyId}});
   noteProviderCheck(provider,result);
-  const matched=(result.matchingVideoModels||[]).length;
-  $("pool-message").textContent=result.state==="connected"?`Terhubung. ${result.modelCount} model terbaca \u00b7 Cocok profil video: ${matched}. Rincian ada di kartu provider.`:"Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.";
+  $("pool-message").textContent=keyConnectionMessage(result);
  }catch(e){
-  const message={KEY_CHECK_COOLDOWN:"Tunggu 30 detik sebelum memeriksa key yang sama.",KEY_CHECK_UNAVAILABLE:"Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.",KEY_CHECK_REDIRECT_REFUSED:"Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain."};
-  $("pool-message").textContent=message[e.message]||"Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.";
+  $("pool-message").textContent=keyFormError(e.message);
   noteProviderCheck(provider,{state:"error"});
  }
  await refreshProviderCards();

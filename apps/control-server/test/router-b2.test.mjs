@@ -181,7 +181,7 @@ test("B2: admin-keys.js — glue kartu + strip + impor dinamis modul", () => {
   assert.match(js, /window\.dramasakuProviderCardAction=\{provider:id,task:"acc"\}/);
   assert.match(js, /window\.dramasakuProviderCardAction=\{provider,task:"settle"\}/);
   assert.match(js, /noteProviderCheck\(key\.provider,result\)/);
-  assert.match(js, /refreshProviderCards\(\)\.catch\(\(\)=>\{\}\)/);
+  assert.match(js, /refreshVideoControl\(\);/);
   // Tombol Fase 1 memakai fungsi bersama yang sama.
   assert.match(js, /openLotFormFor\(\$\("route-id"\)\.value\)/);
   // Perilaku Fase 1 / auto-approve tidak hilang.

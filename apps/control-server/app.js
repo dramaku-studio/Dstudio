@@ -2,17 +2,31 @@ let csrf=null;
 const sdLiveBase=()=>'/api/video';const $=id=>document.getElementById(id);
 const stages={idle:'Belum dimulai',awaiting_approval:'Menunggu persetujuan',awaiting_take_review:'Rencana disetujui',ready_to_export:'Hasil ditinjau',ready_to_render:'Siap diproses',ready_to_publish_dry_run:'Video contoh tersedia',completed_dry_run:'Simulasi selesai'};
 const notify=(s)=>{$('status').textContent=s;if(!$('auth').hidden)$('auth-message').textContent=s;};
-async function api(path,{method='GET',body=null}={}){
+async function api(path,{method='GET',body=null,timeoutMs=10000}={}){
   const headers={};if(body!==null)headers['content-type']='application/json';if(csrf&&method!=='GET')headers['x-dramasaku-csrf']=csrf;
-  const r=await fetch(path,{method,headers,body:body===null?null:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});
-  const data=await r.json();if(!r.ok)throw Error(data.error||`HTTP_${r.status}`);return data;
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),timeoutMs);
+  try{
+    const r=await fetch(path,{method,headers,body:body===null?null:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal:controller.signal});
+    const data=await r.json();if(!r.ok)throw Error(data.error||`HTTP_${r.status}`);return data;
+  }catch(error){
+    if(controller.signal.aborted)throw Error('REQUEST_TIMEOUT_UNKNOWN');
+    throw error;
+  }finally{clearTimeout(timer);}
 }
 async function refresh(){const session=await api('/api/session');csrf=session.csrf;document.body.classList.toggle('signed-out',!session.authenticated);
   $('authbadge').textContent=session.authenticated?'● Siap digunakan':'● Belum masuk';
   $('auth').hidden=session.authenticated;document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
   $('savekey').querySelector('button').disabled=!session.authenticated;
-  for(const id of ['pool-save','pool-policy-save','pool-check','pool-reload'])$(id).disabled=!session.authenticated;
-  await window.dramasakuCredits?.session(session);
+  const keyToolsReady=typeof keyPoolsLoad==='function';
+  for(const id of ['pool-save','pool-policy-save','pool-check','pool-reload'])$(id).disabled=!session.authenticated||!keyToolsReady;
+  // A failed or blocked operator script must not leave its native form enabled.
+  if(session.authenticated&&!keyToolsReady){
+    $('authbadge').textContent='● Muat ulang Studio';
+    $('pool-message').textContent='Modul Kunci API belum dimuat. Muat ulang Studio sebelum menyimpan kunci.';
+    return;
+  }
+  Promise.resolve().then(()=>window.dramasakuCredits?.session(session)).catch(()=>{});
   if(session.authenticated){await Promise.all([refreshDemo(),refreshSlots(),sdLoad(),keyPoolsLoad()]);}
 }
 async function refreshDemo(){const d=await api('/api/demo/state');$('stage').textContent=stages[d.step]||d.step;$('shots').textContent=String(d.plan?.shots?.length??'—');
@@ -23,7 +37,7 @@ async function refreshDemo(){const d=await api('/api/demo/state');$('stage').tex
 async function refreshSlots(){const d=await api('/api/keys');const target=$('slotlist');target.textContent='';
   for(const [k,v] of Object.entries(d.slots)){const row=document.createElement('div');row.className='slot';const title=document.createElement('strong');title.textContent=k.replace(/_/g,' ').toUpperCase();const status=document.createElement('span');status.textContent=v.configured?'● Configured · encrypted':'○ Not configured';row.append(title,status);target.append(row);}
 }
-$('login').addEventListener('submit',async(e)=>{e.preventDefault();const secret=$('adminpass').value;try{const d=await api('/api/login',{method:'POST',body:{token:secret}});csrf=d.csrf;$('adminpass').value='';await refresh();notify('Berhasil masuk. Kamu bisa mulai menyiapkan karya.');}catch(err){$('adminpass').value='';notify(`Login failed: ${err.message}`);}});
+$('login').addEventListener('submit',async(e)=>{e.preventDefault();const secret=$('adminpass').value;try{const d=await api('/api/login',{method:'POST',body:{token:secret}});csrf=d.csrf;$('adminpass').value='';window.location.reload();}catch(err){$('adminpass').value='';notify(`Login failed: ${err.message}`);}});
 $('savekey').addEventListener('submit',async(e)=>{e.preventDefault();const secret=$('apikey').value;$('apikey').value='';try{const slot=$('slot').value;await api('/api/keys',{method:'POST',body:{slot,secret}});$('keystatus').textContent=`${slot} saved encrypted; API is NOT tested or activated.`;await refreshSlots();}catch(err){$('keystatus').textContent=`Save failed: ${err.message}`;}});
 document.querySelectorAll('[data-run]').forEach(b=>b.addEventListener('click',async()=>{const step=b.dataset.run;try{b.disabled=true;await api(`/api/demo/${step}`,{method:'POST',body:{}});await refreshDemo();notify('Langkah selesai. Lanjutkan ke tahap berikutnya.');}catch(err){notify(`Step ${step}: ${err.message}`);}finally{b.disabled=false;}}));
 window.addEventListener('DOMContentLoaded',()=>refresh().catch(e=>notify(`Studio belum dimuat: ${e.message}`)));
@@ -97,7 +111,7 @@ function sdCurrent(){
  const variant=model.variants.find(m=>m.resolutions.includes($('sd-resolution').value))||model.variants[0];
  return {...variant,id:model.id,label:model.label,resolutions:model.resolutions};
 }
-function sdFormatSignature(status){return JSON.stringify([status?.availableModels,status?.automaticFormat]);}
+function sdFormatSignature(status){return JSON.stringify([status?.catalogModels,status?.availableModels,status?.automaticFormat]);}
 // Kartu model premium: HANYA model yang dipilih yang tampil, satu kartu
 // ringkas (judul + harga 30 dtk + dukungan), bukan daftar semua model yang
 // menumpuk. shortInfo server berformat "Judul — segmen · segmen · ..." atau,
@@ -136,8 +150,8 @@ function sdSyncFormats(data){
  const oldModel=$('sd-model').value,oldResolution=$('sd-resolution').value;
  sdCatalog.models=sdCatalog.models.filter(m=>!m.variants);
  if(data.automaticFormat)sdCatalog.models.push(data.automaticFormat);
- const active=new Set(data.availableModels||[]);
- const offered=data.managed?sdCatalog.models.filter(m=>active.has(m.id)):sdCatalog.models;
+ const active=new Set(data.catalogModels??data.availableModels??[]);
+ const offered=data.catalogModels!==undefined||data.managed?sdCatalog.models.filter(m=>active.has(m.id)):sdCatalog.models;
  const choices=offered.map(m=>({...m,label:m.label+' · '+m.resolutions.map(r=>r==='provider_default'?videoText('Otomatis','Auto'):r).join(' / '),disabled:active.size>0&&!active.has(m.id)}));
  if(!choices.length)choices.push({id:'',label:videoText('Belum ada model aktif','No active model'),disabled:true});
  sdOptions('sd-model',choices,oldModel);
@@ -326,7 +340,7 @@ function sdRenderAssets(){
  }
  sdPromptPaint();
 }
-function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!live.autoActivation||live.availableModels.includes($('sd-model').value)));}
+function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!(live.managed||live.autoActivation)||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
  if(live?.activationState==='catalog_not_supported')return 'Key terhubung, tetapi model akun belum memiliki profil request yang didukung engine. Generate tetap terkunci; lihat daftar model melalui Periksa Koneksi.';
  if(!live?.enabled)return live?.autoActivation?'Engine belum siap ('+live.activationState+'). Tambahkan key Video Hubmodel yang valid dan memiliki model video. Uji Mode Lokal tetap tersedia.':'Mode offline: generate berbayar OFF.';
