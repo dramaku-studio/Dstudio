@@ -88,3 +88,15 @@ Rollback dipicu auth bypass, key exposure, salah quote/charge, duplikasi job, ke
 Catat waktu, SHA, environment, jenis bukti (fixture/catalog/paid), reviewer, hasil dan blocker tanpa secret. Untuk paid canary yang kelak diizinkan: bila hasil ambigu, STOP dan periksa bukti; jangan menekan Generate kedua. Lulus staging tidak otomatis mengubah status menjadi live.
 
 Dokumen ini diverifikasi lewat review struktur dan `git diff --check`; tidak ada perubahan runtime, tes akun provider, deployment, tunnel, top-up atau Generate. Pengujian browser pengguna untuk base sudah dilaporkan di handoff; VPS, Access dan alur paid belum dapat diverifikasi dalam pekerjaan dokumentasi ini.
+
+## Tambahan kandidat: aturan internal referensi video
+
+Untuk exact Route 3 `Seedance2.5 · 720P（全参考）` dan S `seedance2.5-S（全参考）`: gabungan durasi aktual seluruh klip sumber harus ≤ durasi hasil terpilih (maksimum 30 detik), gabungan ukuran video ≤ 10.000.000 byte/job. Ini aturan internal Studio, bukan kontrak resmi Hubmodel. Tidak ada crop, pembuangan lampiran atau retry submit otomatis.
+
+Compiler server memvalidasi metadata dari resolver penyimpanan Studio, sebelum hold/dispatch dan sebelum penyediaan referensi publik. Browser tidak memasok sumber kebenaran byte/durasi. Metadata belum diperiksa ditolak; unggah melalui Studio agar file diverifikasi/FFprobe dijalankan. Tidak ada fetch URL eksternal untuk menebak metadata. Payload dan idempotensi lama dipertahankan; guard paid tetap aktif.
+
+Keterangan kandidat HT: teks, 30 gambar, 10 audio, output 4–30 detik, video referensi tidak didukung. Keterangan sesuai arahan pemilik dan belum membuktikan kontrak upload/endpoint/tarif provider. HT tetap bukan profil dispatch. S tidak diaktifkan oleh aturan ini jika belum operational.
+
+Syarat produksi tambahan: buktikan FFprobe dan integritas aset pada lingkungan tujuan, batas upload/request dan signed-reference delivery sesuai kontrak, serta uji UI untuk perubahan durasi/model tanpa kehilangan lampiran. Cara upload dan batas provider masih menunggu konfirmasi; jangan membuka paid hanya karena fixture lulus.
+
+QC tambahan referensi: 450 total, 448 lulus, 0 gagal, 2 PostgreSQL opt-in skip; log lokal `/tmp/dstudio-ref-tests.log` tidak masuk Git. Boundary fixture: dua video tepat 30 detik/10.000.000 byte, kelebihan satu detik/byte, metadata hilang, durasi hasil dipendekkan, dan HT ditolak. Fixture engine existing tetap mengirim satu submit dan mem-poll task yang sama sampai MP4; renderer/validasi UI diuji melalui VM. Tampilan browser perubahan baru dan provider nyata belum diverifikasi; bukan bukti siap paid/deploy.

@@ -209,7 +209,15 @@ function sdRemoveAttachment(id){
  sdRemapPromptTags(before);
  sdRenderAssets();sdInvalidate();
 }
+function sdStudioVideoCheck(items){
+ if(!['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）'].includes(sdCurrent()?.id))return;
+ const videos=items.filter(a=>a?.kind==='video'),limit=Math.min(Number($('sd-duration').value)||0,30);
+ if(videos.some(a=>!a.inspected||!Number.isFinite(a.durationSeconds)||a.durationSeconds<=0||!Number.isSafeInteger(a.bytes)||a.bytes<=0))throw Error('Metadata video belum terverifikasi. Unggah video melalui Studio.');
+ if(videos.reduce((n,a)=>n+a.bytes,0)>10000000)throw Error('Gabungan video melebihi 10 MB (10.000.000 byte). Lepas atau ganti lampiran.');
+ if(videos.reduce((n,a)=>n+a.durationSeconds,0)>limit)throw Error('Total durasi video sumber melebihi durasi hasil '+limit+' detik. Ubah durasi atau lampiran; video tidak dipotong otomatis.');
+}
 function sdAttachmentCheck(items){
+ sdStudioVideoCheck(items);
  const model=sdCurrent(),counts={image:0,video:0,audio:0},seconds={audio:0,video:0};
  if(sdMode()==='text_to_video'&&items.length)throw Error('Lepas lampiran atau pilih mode referensi.');
  for(const a of items){counts[a.kind]++;
@@ -288,6 +296,10 @@ function sdRenderAssets(){
  for(const el of [document.querySelector('label[for="sd-video-upload"]'),$('sd-video-upload'),$('sd-video-summary')])el.hidden=!videoAllowed;
  sdText('sd-video-summary',`Video ${total('video')}/${model?.referenceSeconds??(['seedance','sora'].includes(model?.family)?15:30)} detik · Maks. 5 MB/file · Batas model: ${model?.maxVideos||0} file`);
  if(model?.family==='external')sdText('sd-video-summary',count('video')+'/'+model.maxVideos+' video · '+total('video')+' s · penyimpanan lokal 20 MiB/file'+studioLimit);
+ if(['Seedance2.5 · 720P（全参考）','seedance2.5-S（全参考）'].includes(model?.id)){
+ const used=chosen.filter(a=>a.kind==='video').reduce((n,a)=>n+a.bytes,0);let reason='';try{sdStudioVideoCheck(chosen);}catch(e){reason=' · '+e.message;}
+ $('sd-video-summary').hidden=false;sdText('sd-video-summary',`Aturan internal Studio: gabungan ${total('video')} / ${Math.min(Number($('sd-duration').value)||0,30)} detik · ${(used/1000000).toFixed(3)} / 10 MB (${used.toLocaleString('id-ID')} / 10.000.000 byte). Tidak dipotong otomatis.`+reason);
+ }
  for(const a of chosen){
   const row=document.createElement('article');row.className='reference-row attachment-card';row.id='sd-asset-'+a.id;row.tabIndex=-1;
   const visual=document.createElement('div');visual.className='asset-preview';
@@ -504,7 +516,7 @@ $('sd-audio-upload').addEventListener('change',()=>sdUploadAttachments($('sd-aud
 $('sd-video-upload').addEventListener('change',()=>sdUploadAttachments($('sd-video-upload')));
 $('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();});
 $('sd-upload-btn').addEventListener('click',()=>sdUploadAttachments($('sd-upload')));
-$('sd-duration').addEventListener('input',()=>sdText('sd-duration-value',$('sd-duration').value+' detik'));
+$('sd-duration').addEventListener('input',()=>{sdText('sd-duration-value',$('sd-duration').value+' detik');sdRenderAssets();});
 $('sd-preview').addEventListener('click',async()=>{try{await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status','Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
 $('sd-generate').addEventListener('click',async()=>{try{await api('/api/video/drafts',{method:'POST',body:sdInput()});await sdRefresh();sdText('sd-plan-status','Draf video tersimpan lengkap.');if(typeof internalReload==='function')await internalReload();}catch(e){sdText('sd-plan-status',studioError(e));}});
 $('sd-live').addEventListener('click',async()=>{

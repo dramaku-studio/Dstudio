@@ -1,3 +1,4 @@
+import {validateStudioVideoReferences} from './studio-video-limits.mjs';
 import {
   feedbackCode,
   providerProgress,
@@ -117,6 +118,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
       throw videoError("VIDEO_TAG_UNBOUND");
   }
   if (!model) throw videoError("VIDEO_MODEL_NOT_DOCUMENTED");
+  validateStudioVideoReferences(input,resolveAsset);
   // Batas prompt per-profil; default 20000 karakter (Hubmodel).
   // (Hubmodel/upstream). Profil tanpa promptMaxChars -> 20000.
   if (

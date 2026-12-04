@@ -102,6 +102,7 @@ for(const [model,imageField,extra,estimate] of [
   app.seedance.addAsset(audio,'dialogue.mp3'),
   app.seedance.addAsset(video,'movement.mp4'),
  ]);
+ for(const asset of assets)await app.seedance.inspectAsset(asset.id);
  const refs=assets.map(asset=>({assetId:asset.id,role:'reference_'+asset.kind}));
  const input={model,resolution:'720p',mode:'reference',ratio:'9:16',duration:10,
   prompt:'Character @image1 follows @video1 and speaks to @audio1.',assets:refs};

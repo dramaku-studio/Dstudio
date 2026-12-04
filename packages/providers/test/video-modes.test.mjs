@@ -5,7 +5,7 @@ import {profiles,compileVideo,channelAdapter} from '../src/video-routes.mjs';
 const assets={
  a:{id:'a',kind:'image',sha256:'1'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/start.png'},
  b:{id:'b',kind:'image',sha256:'2'.repeat(64),width:600,height:600,providerReference:'https://cdn.example.com/end.png'},
- v:{id:'v',kind:'video',sha256:'3'.repeat(64),width:480,height:854,durationSeconds:4,fps:24,providerReference:'https://cdn.example.com/motion.mp4'},
+ v:{id:'v',kind:'video',inspected:true,bytes:1000,sha256:'3'.repeat(64),width:480,height:854,durationSeconds:4,fps:24,providerReference:'https://cdn.example.com/motion.mp4'},
  a1:{id:'a1',kind:'audio',mime:'audio/mpeg',sha256:'4'.repeat(64),durationSeconds:4,providerReference:'https://cdn.example.com/sound.mp3'}
 };
 function request(model,mode){return {model:model.id,mode,prompt:'A camera slowly follows the subject.',ratio:model.ratioOptions[0],resolution:model.resolutions[0],duration:Math.max(5,model.minDuration),assets:mode==='text_to_video'?[]:[{assetId:'a',role:'reference_image'}]};}

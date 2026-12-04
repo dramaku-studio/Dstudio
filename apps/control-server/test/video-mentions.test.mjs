@@ -181,7 +181,7 @@ test('ringkasan lampiran memakai batas Dramasaku + grup audio terpisah',()=>{
  vm.runInContext('sdRenderAssets()',ctx);
  assert.match(ctx.el('sd-attachment-summary').textContent,/1 \/ 30 gambar · batas Dramasaku/);
  assert.match(ctx.el('sd-audio-summary').textContent,/1 \/ 10 audio · .* s · MP3/);
- assert.match(ctx.el('sd-video-summary').textContent,/1\/10 video · .* s · penyimpanan lokal 20 MiB\/file · batas Dramasaku/);
+ assert.match(ctx.el('sd-video-summary').textContent,/Aturan internal Studio: gabungan .*10 MB/);
  assert.equal(ctx.el('sd-audio-group').hidden,false);
  // Kartu audio masuk wadah audio sendiri, bukan wadah gambar.
  assert.equal(ctx.el('sd-audio-assets').children.length,1);
@@ -197,4 +197,13 @@ test('tidak ada string Aragi di UI/kode produk Dramasaku',()=>{
  assert.match(uiHtml,/id="sd-binding"/,'prompt editor punya chip pengikat');
  assert.match(uiHtml,/id="sd-audio-upload"/,'grup audio referensi terpisah');
  assert.match(uiHtml,/video-mentions\.js/,'ui.html memuat video-mentions.js');
+});
+
+test('internal video rule follows duration changes without removing references',()=>{
+ const ctx=buildSandbox();
+ ctx.sdAssets=[{...asset('v1','video','A.mp4'),bytes:5000000,durationSeconds:15,inspected:true},{...asset('v2','video','B.mp4'),bytes:5000000,durationSeconds:15,inspected:true}];
+ vm.runInContext("$('sd-duration').value='30';sdStudioVideoCheck(sdAssets)",ctx);
+ vm.runInContext("$('sd-duration').value='29'",ctx);assert.throws(()=>vm.runInContext('sdStudioVideoCheck(sdAssets)',ctx),/melebihi durasi hasil/);
+ assert.equal(ctx.sdAssets.length,2);
+ vm.runInContext("$('sd-duration').value='30';sdAssets[1].bytes++",ctx);assert.throws(()=>vm.runInContext('sdStudioVideoCheck(sdAssets)',ctx),/10.000.000/);
 });

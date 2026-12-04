@@ -110,6 +110,9 @@ const feedbackMessages = {
     "Estimasi biaya berubah. Tinjau ulang.",
     "The cost estimate changed. Review again.",
   ],
+  STUDIO_VIDEO_METADATA_REQUIRED: ['Metadata video belum terverifikasi. Unggah video melalui Studio.','Upload video through Studio to verify metadata.'],
+  STUDIO_VIDEO_TOTAL_BYTES: ['Gabungan video melebihi 10 MB (10.000.000 byte). Ganti atau lepas lampiran.','Combined videos exceed 10,000,000 bytes.'],
+  STUDIO_VIDEO_TOTAL_DURATION: ['Total durasi video sumber melebihi durasi hasil (maksimum 30 detik). Ubah durasi atau lampiran; tidak dipotong otomatis.','Combined source duration exceeds output duration (maximum 30 seconds).'],
   VIDEO_SETTINGS_UNSUPPORTED: [
     "Pengaturan tidak cocok dengan kontrak model.",
     "These settings are incompatible with the model.",

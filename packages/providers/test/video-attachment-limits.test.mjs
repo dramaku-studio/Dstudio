@@ -5,7 +5,7 @@ import {compileVideo} from '../src/video-routes.mjs';
 // 10 video, 10 audio; audio referensi harus MP3 (audio/mpeg).
 const MODEL='seedance2.5-S（全参考）';
 const image=(id)=>({id,kind:'image',mime:'image/png',sha256:id,providerReference:'https://cdn.example.com/'+id+'.png'});
-const video=(id)=>({id,kind:'video',mime:'video/mp4',sha256:id,providerReference:'https://cdn.example.com/'+id+'.mp4'});
+const video=(id)=>({id,kind:'video',inspected:true,bytes:1000,durationSeconds:0.1,mime:'video/mp4',sha256:id,providerReference:'https://cdn.example.com/'+id+'.mp4'});
 const audio=(id,mime='audio/mpeg')=>({id,kind:'audio',mime,sha256:id,providerReference:'https://cdn.example.com/'+id+'.mp3'});
 function compile(assets,prompt='Gerakkan kamera mengikuti subjek.'){
  return compileVideo({model:MODEL,mode:'reference',prompt,ratio:'9:16',resolution:'720p',duration:5,assets:assets.map(a=>({assetId:a.id,role:'reference_'+a.kind}))},id=>assets.find(a=>a.id===id));
