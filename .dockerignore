@@ -1,0 +1,12 @@
+.git
+.github
+.local-private
+node_modules
+checkpoints
+examples
+fixtures
+preview
+docs
+*.log
+*.env
+.env*

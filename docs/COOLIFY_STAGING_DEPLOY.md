@@ -1,0 +1,52 @@
+# Coolify Linux Staging Deployment & Rollback Runbook (Baseline `f14f694`)
+
+Dokumen ini mendampingi [`VPS_TEAM_HANDOFF.md`](./VPS_TEAM_HANDOFF.md) untuk membangun dan menjalankan **Dramasaku Studio** di Linux melalui **Coolify** dari baseline `dramaku-studio/Dstudio` (`sync/aragi-e7a3b729` @ `f14f694`), **bukan** repo lama AIIDE (`1ee494a`) dan **tanpa** patch tes berbayar (`b3a46b0`).
+
+## 1. Ringkasan Build & Isolasi
+- **Dockerfile:** [`Dockerfile`](../Dockerfile) (`node:22-bookworm-slim`, `ffmpeg`/`ffprobe`, `curl`, non-root user `node` UID 1000).
+- **Entrypoint:** `node scripts/start-staging-console.mjs` (menggunakan [`staging-console-lib.mjs`](../scripts/staging-console-lib.mjs)).
+- **Mode:** `internalTeam: true`, `teamLogin: true`, `managedVideo: true`, Hubmodel-only, **paid OFF** (`paidCallsEnabled: false`, `HUBMODEL_WALLET_UNVERIFIED`).
+- **Volume data persisten:** `/data` (terpisah dari `/app` yang immutable), dipaksa mode POSIX `0700` dan file sensitif (`team-password.json`, `credentials.enc.json`, `key-pools.enc.json`, `.console.lock`) mode `0600`.
+- **Single-instance lock:** `.console.lock` di `/data` menolak instance kedua yang memakai volume/SQLite yang sama. **Selalu set replicas = 1** di Coolify.
+
+## 2. Konfigurasi Coolify (Nama Env — Tanpa Nilai)
+Set di Coolify Environment Variables (jangan pernah commit nilai rahasia ke Git):
+- `PORT`: `4184` (internal container port untuk Traefik/Coolify)
+- `STUDIO_OFFLINE`: `1` (paid tetap terkunci meski diubah karena `internalTeam: true`)
+- `DRAMASAKU_DATA_DIR`: `/data`
+- `DRAMASAKU_CONTAINER_BIND`: `1` (mengizinkan bind `0.0.0.0` di dalam jaringan internal container; `Host`/`Origin` tetap divalidasi ketat terhadap `DRAMASAKU_PUBLIC_ORIGIN`)
+- `DRAMASAKU_PUBLIC_ORIGIN`: exact `https://<hostname-staging>` (tanpa path atau `/` di akhir)
+- `DRAMASAKU_LOCAL_ADMIN_TOKEN`: secret acak ≥ 20 karakter (dari secret manager)
+- `DRAMASAKU_VAULT_KEY_B64`: secret acak 32-byte base64 (mis. `openssl rand -base64 32`)
+- `DRAMASAKU_INITIAL_TEAM_PASSWORD`: password admin unik (≥ 12 karakter, huruf + angka + simbol, **bukan** `654321`). Digunakan **hanya pada boot pertama** untuk menulis `/data/team-password.json` (mode `0600`) sebelum server listen. **Hapus env ini dari Coolify segera setelah boot pertama sukses.**
+- `DRAMASAKU_PAYLOAD_SHAPE`: `content` (opsional, default `content`)
+- `DRAMASAKU_HUBMODEL_MEDIA_HOSTS`: kosongkan dulu sampai kontrak host hasil diverifikasi
+
+### Persistent Storage di Coolify
+- Mount 1 persistent volume ke **`/data`** (pastikan kepemilikan UID `1000:1000` / `node:node`, mode `0700`).
+- Jangan me-mount 2 container ke volume `/data` yang sama (SQLite `internal-credit.sqlite` + `video-jobs.json` adalah single-writer).
+
+## 3. Healthcheck & Verifikasi Pasca-Deploy (Tanpa Key Asli)
+Container memiliki built-in `HEALTHCHECK` ke `http://127.0.0.1:4184/api/health` yang memverifikasi:
+- `"ok":true`
+- `"paidCallsEnabled":false`
+
+Cek smoke no-cost setelah container `healthy`:
+1. Buka `DRAMASAKU_PUBLIC_ORIGIN` (di balik Cloudflare Access): pastikan halaman login Dramasaku tampil (bukan AIIDE).
+2. Pastikan password bootstrap `654321` **ditolak (`401`)**, sedangkan password admin unik berhasil masuk.
+3. Di **Dashboard Admin**: pastikan hanya Hubmodel, status dompet `Saldo CNY belum terverifikasi`, dan tidak ada menu top-up/alokasi internal.
+4. Di **Kunci API**: pastikan provider selain `hubmodel` ditolak (`422 KEY_PROVIDER_UNSUPPORTED`).
+5. Di **Buat Video**: unggah 1 referensi lokal, pastikan validasi berjalan dan tombol **Generate tetap terkunci** (`HUBMODEL_WALLET_UNVERIFIED`, 0 paid call).
+
+## 4. Backup Terkoordinasi & Prosedur Rollback
+### Backup
+Cadangkan seluruh isi `/data` secara konsisten (hentikan container singkat atau gunakan snapshot filesystem agar SQLite + WAL/SHM, vault terenkripsi, `team-password.json`, `seedance-assets`, `video`, `production`, `workflow` sinkron). Simpan `DRAMASAKU_VAULT_KEY_B64` terpisah di secret manager.
+
+### Rollback
+1. **Blokir perubahan baru** dan catat SHA/tag yang bermasalah beserta log error.
+2. Di Coolify, **redeploy image/commit SHA sebelumnya** yang kompatibel dengan skema `/data` (mis. tag release sebelumnya).
+3. **Jangan menimpa `/data` (SQLite/ledger/riwayat terbaru) dengan backup lama** kecuali atas instruksi eksplisit pemilik data melalui prosedur recovery terpisah.
+4. Setelah container rollback berstatus `healthy`, verifikasi ulang:
+   - `GET /api/health` → `ok: true`, `paidCallsEnabled: false`
+   - Login admin tetap bekerja dengan `/data/team-password.json` yang ada
+   - Riwayat/aset sebelumnya tetap terbaca tanpa duplikasi.

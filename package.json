@@ -18,7 +18,8 @@
     "worker:production": "node apps/worker/production.mjs",
     "demo:video": "node apps/worker/demo.mjs",
     "console:local": "node apps/control-server/server.mjs",
-    "console:start": "node scripts/start-local-console.mjs"
+    "console:start": "node scripts/start-local-console.mjs",
+    "console:staging": "node scripts/start-staging-console.mjs"
   },
   "engines": {
     "node": ">=22.13"
