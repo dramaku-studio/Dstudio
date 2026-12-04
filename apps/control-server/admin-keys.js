@@ -32,12 +32,14 @@ let keyPoolData=null;
 // #pool-message tetap sebagai ringkasan singkat; daftar model lengkap pindah
 // ke <details> di kartu itu supaya tidak memenuhi layar.
 function keyCheckNote(card,result,key){
- card.querySelector('.key-check-note')?.remove();card.querySelector('.key-check-details')?.remove();
+ card.querySelector('.key-catalog-candidates')?.remove();card.querySelector('.key-check-note')?.remove();card.querySelector('.key-check-details')?.remove();
  const note=document.createElement('small');note.className='key-check-note';
  if(result.state==='connected'){
   const matched=(result.matchingVideoModels||[]).length;
   note.textContent=`Periksa Koneksi: terhubung \u00b7 ${result.modelCount} model \u00b7 Cocok profil video: ${matched}`;
   card.append(note);
+  const candidates=result.catalogCandidates||[];
+  if(candidates.length){const box=document.createElement('div');box.className='key-catalog-candidates';for(const candidate of candidates){const line=document.createElement('p');line.textContent=candidate.id+' — '+candidate.message;box.append(line);}card.append(box);}
   const ids=result.modelIds||[];
   if(ids.length){const d=document.createElement('details');d.className='key-check-details';const s=document.createElement('summary');s.textContent=`Lihat semua model (${ids.length})`;const list=document.createElement('small');list.textContent=ids.join(', ');d.append(s,list);card.append(d);}
  }else{
