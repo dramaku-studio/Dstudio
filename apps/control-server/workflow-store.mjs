@@ -1,3 +1,9 @@
+import {
+  normalizeProfile,
+  normalizeDirection,
+  effectiveProfile,
+  compileClips,
+} from "../../packages/workflow/src/index.mjs";
 import { mkdir, readFile, open, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
@@ -30,6 +36,12 @@ const key = (v) => {
 };
 function draft(name = "Proyek baru") {
   return {
+    workflowVersion: 2,
+    productionProfile: normalizeProfile(),
+    clipFormat: "single",
+    clipLimit: 30,
+    environmentGeometry: { layout: "", scale: "", anchors: "", axis: "" },
+    referenceLibrary: [],
     title: name,
     brief: "",
     target: {
@@ -57,6 +69,52 @@ function draft(name = "Proyek baru") {
 }
 export function validateWorkflow(v) {
   const d = clone(v);
+  d.workflowVersion = d.workflowVersion === 2 ? 2 : 1;
+  d.productionProfile = normalizeProfile(d.productionProfile || {});
+  d.clipFormat = d.clipFormat || "single";
+  d.clipLimit = d.clipLimit ?? 30;
+  if (
+    !["single", "multi", "auto"].includes(d.clipFormat) ||
+    !Number.isInteger(d.clipLimit) ||
+    d.clipLimit < 4 ||
+    d.clipLimit > 30
+  )
+    throw bad("WORKFLOW_CLIP_INVALID");
+  d.environmentGeometry = Object.fromEntries(
+    ["layout", "scale", "anchors", "axis"].map((k) => [
+      k,
+      txt(d.environmentGeometry?.[k] || "", 2000, true),
+    ]),
+  );
+  d.referenceLibrary = arr(d.referenceLibrary || [], 160).map((a) => ({
+    id: key(a.id),
+    assetId: txt(a.assetId, 24),
+    sha256: txt(a.sha256, 64),
+    name: txt(a.name || a.assetId, 180),
+    requirementId: a.requirementId ? key(a.requirementId) : null,
+    role: [
+      "identity",
+      "geometry",
+      "prop",
+      "voice",
+      "sfx",
+      "motion",
+      "style",
+      "other",
+    ].includes(a.role)
+      ? a.role
+      : "other",
+    scope: ["mapped", "project", "scene", "shot", "unused"].includes(a.scope)
+      ? a.scope
+      : "mapped",
+    sceneId: a.sceneId ? key(a.sceneId) : null,
+    shotId: a.shotId ? key(a.shotId) : null,
+  }));
+  if (
+    new Set(d.referenceLibrary.map((a) => a.id)).size !==
+    d.referenceLibrary.length
+  )
+    throw bad("WORKFLOW_DUPLICATE_ID");
   d.title = txt(d.title, 120);
   d.brief = txt(d.brief, 24000, true);
   d.knowledge = txt(d.knowledge, 80);
@@ -148,9 +206,23 @@ export function validateWorkflow(v) {
           ? txt(s.storyboardAssetId, 24)
           : null,
         prompt: txt(s.prompt || "", 4000, true),
+        direction: normalizeDirection(s.direction || {}),
+        lookOverride: s.lookOverride ? normalizeProfile(s.lookOverride) : null,
+        profileSnapshot: s.profileSnapshot
+          ? normalizeProfile(s.profileSnapshot)
+          : null,
       };
     }),
   );
+  for (const a of d.referenceLibrary) {
+    if (
+      (a.requirementId && !assetIds.has(a.requirementId)) ||
+      (a.scope === "mapped" && !a.requirementId) ||
+      (a.scope === "scene" && !sceneIds.has(a.sceneId)) ||
+      (a.scope === "shot" && !d.shots.some((s) => s.id === a.shotId))
+    )
+      throw bad("WORKFLOW_ASSET_LINK_INVALID");
+  }
   d.hardGoals = unique(
     arr(d.hardGoals, 40).map((g) => ({
       id: key(g.id),
@@ -191,8 +263,67 @@ export function validateWorkflow(v) {
     name: txt(r.name, 180),
     sha256: txt(r.sha256, 64),
   }));
-  d.qcSource = ["operator", "aiide"].includes(d.qcSource) ? d.qcSource : null;
-  return d;
+  d.qcSource = ["operator", "hubmodel"].includes(d.qcSource) ? d.qcSource : null;
+  return Object.fromEntries(
+    [
+      "workflowVersion",
+      "productionProfile",
+      "clipFormat",
+      "clipLimit",
+      "environmentGeometry",
+      "referenceLibrary",
+      "title",
+      "brief",
+      "target",
+      "knowledge",
+      "research",
+      "step",
+      "assets",
+      "scenes",
+      "shots",
+      "hardGoals",
+      "rubric",
+      "scores",
+      "hardChecks",
+      "researchSources",
+      "model",
+      "documents",
+      "reviewer",
+      "qcSource",
+    ].map((k) => [k, d[k]]),
+  );
+}
+export function reconcileWorkflowReferences(before, next) {
+  const remap = new Map();
+  for (const a of next.assets) {
+    const old = before.assets.find(
+      (v) =>
+        v.kind === a.kind &&
+        v.name.toLocaleLowerCase() === a.name.toLocaleLowerCase(),
+    );
+    if (old) {
+      remap.set(old.id, a.id);
+      if (old.assetId) {
+        a.assetId = old.assetId;
+        a.sha256 = old.sha256;
+        a.choice = old.choice;
+      }
+    }
+  }
+  next.referenceLibrary = (before.referenceLibrary || []).map((entry) => {
+    const e = clone(entry);
+    if (e.requirementId) {
+      e.requirementId = remap.get(e.requirementId) || null;
+      if (!e.requirementId) e.scope = "unused";
+    }
+    if (
+      (e.scope === "scene" && !next.scenes.some((s) => s.id === e.sceneId)) ||
+      (e.scope === "shot" && !next.shots.some((s) => s.id === e.shotId))
+    )
+      e.scope = "unused";
+    return e;
+  });
+  return next;
 }
 function promptFor(s, d) {
   const refs = s.assetIds
@@ -275,7 +406,7 @@ export function localWorkflowPlan(d) {
       });
     }
   }
-  return {
+  return reconcileWorkflowReferences(d, {
     ...d,
     assets,
     scenes,
@@ -284,7 +415,7 @@ export function localWorkflowPlan(d) {
     scores: [],
     hardChecks: [],
     qcSource: null,
-  };
+  });
 }
 export function workflowTimeline(data) {
   let cursor = 0;
@@ -336,6 +467,7 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         await readFile(join(root, scopeId + ".json"), "utf8"),
       );
       if (r.schema !== 1) throw bad("WORKFLOW_CORRUPT");
+      r.data = validateWorkflow(r.data);
       return r;
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
@@ -388,7 +520,11 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
     if (!workflowTimeline(d).valid)
       issues.push("Periksa durasi, overlap dan celah pada susunan shot.");
     const needed = new Set(d.shots.flatMap((s) => s.assetIds));
-    for (const a of d.assets.filter((a) => needed.has(a.id))) {
+    for (const a of d.assets.filter(
+      (a) =>
+        needed.has(a.id) &&
+        !(d.referenceLibrary || []).some((e) => e.requirementId === a.id),
+    )) {
       const f = assets.resolveAsset(a.assetId);
       if (
         !f ||
@@ -396,6 +532,15 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         (f.projectId && f.projectId !== r.projectId)
       )
         issues.push("Master belum tersedia: " + a.name);
+    }
+    for (const entry of d.referenceLibrary || []) {
+      const f = assets.resolveAsset(entry.assetId);
+      if (
+        !f ||
+        f.sha256 !== entry.sha256 ||
+        (f.projectId && f.projectId !== r.projectId)
+      )
+        issues.push("Lampiran proyek tidak tersedia: " + entry.name);
     }
     if (
       d.shots.some((s) => {
@@ -421,12 +566,25 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
       d.hardChecks.some((c) => !c.pass)
     )
       issues.push("Hard Goals perlu diperiksa dan lulus.");
+    for (const clip of compileClips(d, (id) => assets.resolveAsset(id),submitVideo?.extendedReferences)) {
+      for (const issue of clip.manifest.issues)
+        if (!issues.includes(issue)) issues.push(issue);
+      for (const shot of clip.shots)
+        if (
+          shot.direction?.move !== "Locked camera" &&
+          shot.direction?.end <= shot.direction?.start
+        )
+          issues.push("Periksa waktu gerak: " + shot.id);
+    }
     return { issues, average, ready: !issues.length };
   }
   const pub = (r) => ({
     ...clone(r),
     readiness: readiness(r),
     contentHash: contentHash(r.data),
+    clips: compileClips(r.data, (id) => assets.resolveAsset(id),submitVideo?.extendedReferences).map(
+      ({ shots, ...c }) => ({ ...c, shotIds: shots.map((s) => s.id) }),
+    ),
     approvalValid:
       !!r.approval &&
       r.approval.hash === contentHash(r.data) &&
@@ -469,9 +627,79 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
       const { record } = await current();
       return pub(record);
     },
+    async importState(projectId, data) {
+      return serial(async () => {
+        if (!/^[a-f0-9]{32,64}$/.test(projectId))
+          throw bad("WORKFLOW_FIELD_INVALID");
+        const next = validateWorkflow({
+          ...data,
+          scores: [],
+          hardChecks: [],
+          qcSource: null,
+          reviewer: "",
+          documents: [],
+        });
+        const old = await load(projectId);
+        const r = {
+          schema: 1,
+          projectId,
+          revision: (old?.revision || 0) + 1,
+          data: next,
+          approval: null,
+          history: old
+            ? [
+                {
+                  id: id(),
+                  at: new Date().toISOString(),
+                  note: "Sebelum impor workflow",
+                  data: old.data,
+                },
+                ...old.history,
+              ].slice(0, 30)
+            : [],
+          dispatches: old?.dispatches || [],
+        };
+        await persist(projectId, r);
+        return pub(r);
+      });
+    },
     async save(input) {
       return update(input, async (r) => {
         const next = validateWorkflow(input.data);
+        for (const entry of next.referenceLibrary) {
+          const f = assets.resolveAsset(entry.assetId);
+          if (
+            !f ||
+            (f.projectId && f.projectId !== r.projectId) ||
+            f.sha256 !== entry.sha256
+          )
+            throw bad("WORKFLOW_MASTER_MISSING");
+        }
+        for (const shot of next.shots) {
+          const previous = r.data.shots.find((s) => s.id === shot.id);
+          if (
+            previous?.direction?.locked &&
+            shot.direction.locked &&
+            hash({
+              direction: previous.direction,
+              camera: previous.camera,
+              lookOverride: previous.lookOverride,
+              profileSnapshot: previous.profileSnapshot,
+            }) !==
+              hash({
+                direction: shot.direction,
+                camera: shot.camera,
+                lookOverride: shot.lookOverride,
+                profileSnapshot: shot.profileSnapshot,
+              })
+          )
+            throw bad("WORKFLOW_SHOT_LOCKED", 409);
+          if (shot.direction.locked && !previous?.direction?.locked)
+            shot.profileSnapshot = effectiveProfile(
+              { ...shot, direction: { ...shot.direction, locked: false } },
+              next,
+            );
+        }
         if (qcInputHash(next) !== qcInputHash(r.data)) {
           next.scores = [];
           next.hardChecks = [];
@@ -535,6 +763,77 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         r.approval = null;
       });
     },
+    async reference(input) {
+      return update(input, async (r, key) => {
+        const file = assets.resolveAsset(input.assetId);
+        if (!file || (file.projectId && file.projectId !== key))
+          throw bad("WORKFLOW_MASTER_MISSING");
+        await assets.inspectAsset(file.id);
+        if (file.kind !== "image" && file.bytes > 5 * 1024 * 1024)
+          throw bad("REFERENCE_FILE_MAX_5MB");
+        if (file.kind !== "image" && file.durationSeconds > 30.01)
+          throw bad("REFERENCE_TOTAL_DURATION");
+        if (file.kind === "audio" && file.mime && file.mime !== "audio/mpeg")
+          throw bad("REFERENCE_AUDIO_MP3_REQUIRED");
+        const role = txt(
+          input.role ||
+            { image: "prop", audio: "sfx", video: "motion" }[file.kind],
+          40,
+        );
+        if (
+          (role === "voice" && file.kind !== "audio") ||
+          (role === "sfx" && file.kind !== "audio")
+        )
+          throw bad("WORKFLOW_ASSET_LINK_INVALID");
+        const entry = {
+          id: input.id || id(),
+          assetId: file.id,
+          sha256: file.sha256,
+          name: input.name || file.name,
+          requirementId: input.requirementId || null,
+          scope: input.scope || (input.requirementId ? "mapped" : "project"),
+          role,
+          sceneId: input.sceneId || null,
+          shotId: input.shotId || null,
+        };
+        const at = r.data.referenceLibrary.findIndex((a) => a.id === entry.id);
+        if (input.id && at < 0) throw bad("WORKFLOW_ASSET_LINK_INVALID");
+        if (at < 0) r.data.referenceLibrary.push(entry);
+        else r.data.referenceLibrary[at] = entry;
+        r.data = validateWorkflow(r.data);
+        await assets.pinMaster(file.id, key === "local-draft" ? null : key);
+        if (entry.requirementId) {
+          const a = r.data.assets.find((a) => a.id === entry.requirementId);
+          a.choice = "existing";
+          if (
+            a.kind === "audio" ? file.kind === "audio" : file.kind !== "audio"
+          ) {
+            a.assetId = file.id;
+            a.sha256 = file.sha256;
+          }
+        }
+        r.data.scores = [];
+        r.data.hardChecks = [];
+        r.approval = null;
+      });
+    },
+    async removeReference(input) {
+      return update(input, async (r) => {
+        const entry = r.data.referenceLibrary.find((a) => a.id === input.id);
+        if (!entry) throw bad("WORKFLOW_ASSET_LINK_INVALID");
+        r.data.referenceLibrary = r.data.referenceLibrary.filter(
+          (a) => a.id !== input.id,
+        );
+        for (const a of r.data.assets)
+          if (a.assetId === entry.assetId) {
+            a.assetId = null;
+            a.sha256 = null;
+          }
+        r.data.scores = [];
+        r.data.hardChecks = [];
+        r.approval = null;
+      });
+    },
     async setStoryboard(input) {
       return update(input, async (r, key) => {
         const s = r.data.shots.find((s) => s.id === input.shotId),
@@ -570,15 +869,34 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         }
         const prior = r.dispatches.find((d) => d.token === input.token);
         if (prior) {
-          if (prior.shotId !== input.shotId)
+          if (
+            prior.shotId !== input.shotId &&
+            !prior.shotIds?.includes(input.shotId)
+          )
             throw bad("WORKFLOW_DISPATCH_TOKEN");
           return pub(r);
         }
         if (input.projectId !== key || input.expectedRevision !== r.revision)
           throw bad("WORKFLOW_CHANGED_RELOAD", 409);
         if (!pub(r).approvalValid) throw bad("WORKFLOW_APPROVAL_REQUIRED", 409);
-        const s = r.data.shots.find((s) => s.id === input.shotId);
-        if (!s) throw bad("WORKFLOW_SHOT_INVALID");
+        const source = r.data.shots.find((s) => s.id === input.shotId);
+        if (!source) throw bad("WORKFLOW_SHOT_INVALID");
+        const clip = compileClips(r.data, (id) => assets.resolveAsset(id),submitVideo.extendedModel?.(input.settings?.model)).find(
+          (c) => c.shots.some((s) => s.id === source.id),
+        );
+        if (!clip) throw bad("WORKFLOW_CLIP_INVALID");
+        if (clip.issues.length)
+          throw Object.assign(bad("WORKFLOW_CLIP_NOT_READY"), {
+            details: clip.issues,
+          });
+        const s = {
+          ...source,
+          id: clip.shots[0].id,
+          duration: clip.duration,
+          prompt: clip.providerPrompt,
+          assetIds: [...new Set(clip.shots.flatMap((s) => s.assetIds))],
+          clip,
+        };
         if (
           r.dispatches.some(
             (v) =>
@@ -592,13 +910,15 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         )
           throw bad("WORKFLOW_ALREADY_DISPATCHED", 409);
         if (input.consent !== "I_ACCEPT_PROVIDER_CHARGES")
-          throw bad("AIIDE_COST_CONSENT_REQUIRED", 403);
+          throw bad("VIDEO_COST_CONSENT_REQUIRED", 403);
         if (r.dispatches.length >= 500) throw bad("WORKFLOW_HISTORY_FULL", 409);
         // Validate before making a durable dispatch claim.
         const request = await submitVideo.prepare(s, r.data, input.settings);
         const entry = {
           token: input.token,
           shotId: s.id,
+          clipId: clip.id,
+          shotIds: clip.shots.map((s) => s.id),
           hash: contentHash(r.data),
           status: "submission_unknown",
           jobId: null,
@@ -616,6 +936,7 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
           entry.status = j.status;
         } catch (e) {
           entry.errorCode = e.code || "WORKFLOW_DISPATCH_UNKNOWN";
+          if(e.status && e.status < 500) entry.status="failed";
         }
         r.revision++;
         await persist(key, r);

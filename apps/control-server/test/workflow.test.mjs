@@ -238,7 +238,7 @@ test("dispatch consent, approval, double click and restart maintain one submissi
     settings: {},
   };
   await assert.rejects(x.store.dispatch(input), {
-    code: "AIIDE_COST_CONSENT_REQUIRED",
+    code: "VIDEO_COST_CONSENT_REQUIRED",
   });
   assert.equal(x.posts(), 0);
   const request = { ...input, consent: "I_ACCEPT_PROVIDER_CHARGES" };
@@ -312,16 +312,9 @@ test("LLM planning requires consent and valid active catalog; mock sends no actu
       preview: async () => ({ selected: { id: "key" } }),
       getForInternalTask: async () => "fixture-not-a-real-api-key",
     },
-    activation: {
-      status: async () => ({
-        ready: true,
-        keyId: "key",
-        catalogModels: ["deepseek-v4-pro"],
-      }),
-    },
     fetchImpl: async (url, opts) => {
       count++;
-      assert.equal(url, "https://api.aiide.com/v1/chat/completions");
+      assert.equal(url, "https://huatianli.cc/v1/chat/completions");
       assert.equal(opts.method, "POST");
       return Response.json({
         choices: [

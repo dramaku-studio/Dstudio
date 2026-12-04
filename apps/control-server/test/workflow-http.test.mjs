@@ -86,8 +86,8 @@ test("Workflow HTTP checks auth/CSRF, restores document text, persists drafts an
     const stale = await call("/api/workflow/analyse", {
       projectId: r.projectId,
       expectedRevision: r.revision,
-      mode: "aiide",
-      model: "deepseek-v4-pro",
+      mode: "hubmodel",
+      model: "deepseek-chat",
       consent: "I_ACCEPT_PROVIDER_CHARGES",
     });
     assert.equal(stale.status, 409);
@@ -114,7 +114,7 @@ test("Workflow HTTP checks auth/CSRF, restores document text, persists drafts an
   }
 });
 
-test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receives playable mock MP4", async () => {
+test("approved Workflow HTTP dispatch uses existing Hubmodel engine once and receives playable mock MP4", async () => {
   const root = await mkdtemp(join(tmpdir(), "workflow-video-http-"));
   let posts = 0,
     polls = 0;
@@ -127,9 +127,15 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
     adminToken: "workflow-video-fixture-token",
     vaultKey: randomBytes(32).toString("base64"),
     vaultFile: join(root, "vault"),
-    aiideVideoEnabled: true,
-    aiideVideoCapabilityVerified: true,
-    aiideVideoFetchImpl: async (url, opts) => {
+    videoEnabled: true,
+    videoCapabilityVerified: true,
+    videoMediaHosts: ["video.cdn.example"],
+    keyTestFetchImpl: async (url, opts) => {
+      if (url === "https://huatianli.cc/v1/models")
+        return Response.json({ data: [{ id: "seedance2.5-S（全参考）" }] });
+      throw Error("unexpected catalog URL: " + url);
+    },
+    videoFetchImpl: async (url, opts) => {
       if (opts.method === "POST") {
         posts++;
         return Response.json({ task_id: task });
@@ -138,9 +144,8 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
         polls++;
         return Response.json({
           data: {
-            status: "SUCCESS",
-            result_url:
-              "https://ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com/fixture.mp4",
+            status: "completed",
+            url: "https://video.cdn.example/fixture.mp4",
           },
         });
       }
@@ -171,7 +176,7 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
   try {
     await app.keyPools.add({
       group: "video",
-      provider: "aiide",
+      provider: "hubmodel",
       label: "Mock video account",
       secret: "workflow-mock-only-key",
     });
@@ -232,9 +237,9 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
       shotId: "SH1",
       token: "a".repeat(24),
       settings: {
-        model: "doubao-seedance-2-0-fast-260128",
+        model: "seedance2.5-S（全参考）",
         mode: "text_to_video",
-        resolution: "provider_default",
+        resolution: "720p",
         generateAudio: false,
       },
       consent: "I_ACCEPT_PROVIDER_CHARGES",
@@ -246,14 +251,14 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
     assert.equal(posts, 1);
     const jobId = sent.data.dispatches[0].jobId;
     assert.ok(jobId);
-    const checked = await call("/api/aiide-video/jobs/" + jobId + "/check", {});
+    const checked = await call("/api/video/jobs/" + jobId + "/check", {});
     assert.equal(checked.data.job.status, "ready");
     assert.equal(polls, 1);
     const state = (await call("/api/workflow")).data;
     assert.equal(state.dispatches[0].job.status, "ready");
     assert.ok(state.dispatches[0].job.assetId);
     const media = await fetch(
-      origin + "/api/aiide-video/jobs/" + jobId + "/media?download=1",
+      origin + "/api/video/jobs/" + jobId + "/media?download=1",
       { headers: { cookie } },
     );
     assert.equal(media.status, 200);

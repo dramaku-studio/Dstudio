@@ -26,16 +26,24 @@ test('72 hours per upload, manual removal is project scoped, interrupted cleanup
  assert.deepEqual(store.listAssets(),[]);
 });
 
-test('project master survives its upload expiry and restart, and still supports explicit deletion',async()=>{
+test('project master expires 72 hours after upload like any asset (no exception), and still supports explicit deletion',async()=>{
  const root=await mkdtemp(join(tmpdir(),'ds-master-retention-'));let now=Date.now();
  const store=createSeedanceLocalStore({root,clock:()=>now});
  try{
   await store.init();
   const bytes=Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082','hex');
   const a=await store.addAsset(bytes,'master.png',{projectId:'project-a'});
-  await store.pinMaster(a.id,'project-a');now+=73*3600000;await store.expireAssets();
-  assert(store.resolveAsset(a.id));assert.equal(store.listAssets()[0].expiresAt,null);
-  const reopened=createSeedanceLocalStore({root,clock:()=>now});await reopened.init();await reopened.expireAssets();assert(reopened.resolveAsset(a.id));
-  await reopened.removeAsset(a.id,'project-a');assert(!reopened.resolveAsset(a.id));
+  await store.pinMaster(a.id,'project-a');
+  // Flag project_master hanya penanda — expiresAt tetap 72 jam (koreksi
+  // Mas Ardi 2 Des 2026 09:49 WIB: tanpa pengecualian).
+  assert.equal(Date.parse(store.listAssets()[0].expiresAt)-Date.parse(a.createdAt),72*3600000);
+  now+=71*3600000;await store.expireAssets();assert(store.resolveAsset(a.id));
+  now+=2*3600000;await store.expireAssets();assert(!store.resolveAsset(a.id));
+  assert.deepEqual(store.listAssets(),[]);
+  await assert.rejects(access(join(root,a.id+'.bin')),{code:'ENOENT'});
+  const reopened=createSeedanceLocalStore({root,clock:()=>now});await reopened.init();await reopened.expireAssets();assert(!reopened.resolveAsset(a.id));
+  // Hapus manual eksplisit tetap bisa sebelum 72 jam.
+  const b=await reopened.addAsset(bytes,'master2.png',{projectId:'project-a'});
+  await reopened.pinMaster(b.id,'project-a');await reopened.removeAsset(b.id,'project-a');assert(!reopened.resolveAsset(b.id));
  }finally{await rm(root,{recursive:true,force:true});}
 });

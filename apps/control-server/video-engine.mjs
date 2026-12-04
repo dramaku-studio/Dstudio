@@ -1,0 +1,438 @@
+import {validateStudioVideoReferences} from '../../packages/providers/src/studio-video-limits.mjs';
+import {browserVideo} from '../../packages/media/src/browser-video.mjs';
+import {openVideoLedger} from './video-ledger.mjs';
+// Dramasaku video engine (Hubmodel saja). Manual paid submission with
+// durable intent before dispatch. Kontrak model Hubmodel terverifikasi
+// 2026-12-01; hanya rute Hubmodel yang aktif.
+import {mkdir,readFile,writeFile,rename,stat,lstat} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {randomBytes,createHash} from 'node:crypto';
+import {isIP} from 'node:net';
+import {compileVideo,channelAdapter,origins,videoError,profiles} from '../../packages/providers/src/video-routes.mjs';
+import {createProviderConnectionTester} from './provider-connection.mjs';
+import {IDR_PER_CNY} from './operator-view.mjs';
+import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels,clipLimit} from './video-control.mjs';
+import {createVideoGate} from './video-gate.mjs';
+import {createLocalVideoStore,RESULT_TTL_MS} from '../../packages/media/src/local-store.mjs';
+const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
+const jobId=/^[a-f0-9]{24}$/;
+const done=new Set(['ready','failed','expired','cancelled']);
+const importedTaskId=/^[a-zA-Z0-9][a-zA-Z0-9._-]{3,180}$/;
+const accepted=new Set(['waiting','submission_unknown','submitted','queued','running','download_pending','ready','failed','expired','cancelled']);
+export function approvedVideoResultUrl(value,hosts=[]){
+ let u;try{u=new URL(value);}catch{throw bad('VIDEO_RESULT_URL_INVALID',502);}
+ const known=hosts.filter(h=>/^[a-z0-9.-]+$/i.test(h)&&!h.startsWith('.')&&!h.endsWith('.'));
+ if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('VIDEO_RESULT_HOST_NOT_APPROVED',409);
+ return u;
+}
+export function createVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null}={}){
+ if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
+ if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('VIDEO_ENGINE_CONFIG_INVALID');
+ const folder=resolve(root),index=join(folder,'video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
+ const serial=fn=>{const r=chain.then(fn);chain=r.catch(()=>{});return r;};
+ const preparePreview=browserVideo();
+ const storage=createLocalVideoStore({root:join(folder,'mp4'),maxBytes:120*1024*1024,requireFfprobe:true});
+ // Host hasil tambahan yang diizinkan admin (di luar host Hubmodel).
+ const mediaHosts=[...allowedMediaHosts];
+ let ledger=null;let control=initialControl(),revision=0;const sending=new Set(),polling=new Map(),outbound=new Set();let closing=false;
+ const tester=createProviderConnectionTester({keyPools:keyPool,fetchImpl:catalogFetch,cooldownMs:0});
+ const catalogs=new Map();
+ async function channelModels(key,fresh=false){
+  const cached=catalogs.get(key.id);
+  if(cached?.pending)return cached.pending;
+  if(!fresh&&cached&&Date.now()-cached.checked<30000)return cached.models;
+  const pending=tester.test({keyId:key.id}).then(result=>result.matchingVideoModels??[],()=>[]);
+  catalogs.set(key.id,{pending});
+  const models=await pending;catalogs.set(key.id,{models,checked:Date.now()});return models;
+ }
+ // Batas waktu hasil: 72 jam sejak job berstatus ready (jangkar updatedAt —
+ // download() mengisinya tepat saat transisi ke ready, dan init() sudah
+ // memakai jangkar yang sama untuk arsip ulang). Setelah itu file MP4
+ // dihapus sweeper dan job berstatus 'expired'.
+ const resultExpiresAt=j=>{if(j.status!=='ready')return null;const t=Date.parse(j.updatedAt||'');return Number.isFinite(t)?new Date(t+RESULT_TTL_MS).toISOString():null;};
+ const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,expiresAt:resultExpiresAt(j),status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
+ const ready=()=>{if(!initialized)throw bad('VIDEO_NOT_INITIALIZED',503);};
+ const find=id=>{if(!jobId.test(id||''))throw bad('VIDEO_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('VIDEO_JOB_NOT_FOUND',404);return j;};
+ async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.video-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
+ async function adapter(j){const provider=providerOf(j);const secret=await keyPool.getForInternalTask(j.keyId,'video',provider);return channelAdapter(provider,secret,channelFetch);}
+ async function accounts(){const pool=await keyPool.list();return pool.pools.find(p=>p.id==='video')?.keys.filter(k=>k.provider==='hubmodel'&&k.enabled)||[];}
+ // Tanpa batas harian (perintah Mas 3 Des 2026 08:54 WIB): yang membatasi
+ // hanyalah saldo user. checkDispatch kini hanya mencegah duplikat —
+ // request yang sama dengan job yang belum selesai tidak dikirim dua kali.
+ function checkDispatch(hash){
+  if(jobs.some(j=>j.requestHash===hash&&!done.has(j.status)))throw bad('VIDEO_DUPLICATE_JOB',409);
+ }
+ async function archive(j){
+  if(!archiveVideo||j.assetId)return;
+  try{
+   const path=join(folder,'mp4',j.mediaSha256+'.mp4');
+   const asset=await archiveVideo(path,j.id,j.projectId??null);
+   j.assetId=asset.id;j.assetError=null;
+  }catch(e){j.assetError=e.code==='LOCAL_STORAGE_QUOTA'?e.code:'VIDEO_ASSET_SAVE_FAILED';}
+  await save();
+ }
+ function snapshotPrice(provider,model){
+  // Snapshot tarif yang dipakai saat hold: dicatat di job agar settle memakai
+  // versi harga yang sama, bukan harga katalog yang mungkin sudah berubah.
+  // Resolver yang rusak/tidak ada -> null (bukan gagal submit).
+  if(typeof priceVideo!=='function')return null;
+  try{
+   const price=priceVideo({provider,model});
+   if(!price||typeof price!=='object')return null;
+   const unitPrice=String(price.unitPrice||'');
+   if(!/^\d{1,9}(\.\d{1,6})?$/.test(unitPrice))return null;
+   if(!Number.isSafeInteger(price.blockSize)||price.blockSize<1)return null;
+   if(!['per-second','per-submit'].includes(price.basis))return null;
+   return {unitPrice,blockSize:price.blockSize,basis:price.basis,source:String(price.source||'provider-catalog')};
+  }catch{return null;}
+ }
+ // Estimasi live (hold) dari tarif snapshot yang SAMA dengan yang dipakai
+ // settle: per-detik x durasi ter-clamp 1-30 (rumus dan pembulatan sama
+ // dengan researchPrice di operator-view.mjs); flat = tarif flat apa pun
+ // durasinya. null bila model tidak punya tarif terverifikasi — pemanggil
+ // jatuh kembali ke quote (plafon) seperti sebelum patch ini (D6).
+ function estimateFor(provider,model,seconds){
+  const price=snapshotPrice(provider,model);
+  if(!price)return null;
+  const cny=Number(price.unitPrice);
+  if(!Number.isFinite(cny)||cny<=0)return null;
+  if(price.basis==='per-submit')return Math.round(cny*IDR_PER_CNY);
+  const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));
+  return Math.round(cny*s*IDR_PER_CNY);
+ }
+ // Estimasi termurah job apa pun yang bisa jalan di route ini: model aktif
+ // termurah pada durasi minimumnya. Gate status/submit memakai ini —
+ // bukan quote — supaya kredit di bawah plafon tetap bisa generate model
+ // murah (data nyata Mas 2 Des 2026: kredit route Rp22.261 < plafon
+ // Rp50.000, tapi estimasi Tes A S 10 dtk hanya Rp9.597).
+ function routeMinEstimate(provider){
+  const route=control.routes[provider];
+  if(!route)return null;
+  let min=null;
+  for(const id of enabledRouteModels(provider,route)){
+   const m=profiles.find(p=>p.id===id);
+   if(!m)continue;
+   const e=estimateFor(provider,id,m.minDuration);
+   if(e!=null&&(min==null||e<min))min=e;
+  }
+  return min;
+ }
+ async function autoSettle(j){
+  // Auto-settle hanya untuk job yang masih menahan dana user (usage 'pending').
+  // Job impor tidak pernah hold; baris settled/overrun/released adalah
+  // wilayah admin. MP4 yang sudah terverifikasi TIDAK PERNAH hilang hanya
+  // karena settle gagal: hold ditandai needs_settlement untuk settle manual.
+  if(!creditLedger?.settle)return;
+  if(typeof creditLedger.canSend==='function'&&!creditLedger.canSend(j.id))return;
+  const price=j.price||null;
+  const lot=typeof creditLedger.lotForOwner==='function'?creditLedger.lotForOwner(ownerOf(j),providerOf(j)):null;
+  const seconds=Number.isFinite(j.mediaDuration)?Math.max(0,Math.round(j.mediaDuration)):null;
+  const quantity=price?.basis==='per-submit'?1:seconds;
+  if(!price||!lot||quantity===null||!j.providerTaskId){
+   j.needsSettlement=true;
+   j.settleError=!price?'VIDEO_PRICE_UNAVAILABLE':!lot?'VIDEO_LOT_UNAVAILABLE':!j.providerTaskId?'VIDEO_TASK_ID_MISSING':'VIDEO_DURATION_UNKNOWN';
+   await save();return;
+  }
+  try{
+   // evidence = providerTaskId (unik per provider): settle idempotent,
+   // pemanggilan kedua dengan bukti yang sama adalah no-op di ledger.
+   creditLedger.settle({job:j.id,method:'measured',evidence:j.providerTaskId,lot,quantity,unitPrice:price.unitPrice,blockSize:price.blockSize});
+   j.needsSettlement=false;j.settleError=null;j.settledAt=new Date().toISOString();
+  }catch(e){
+   j.needsSettlement=true;j.settleError=e.code||'VIDEO_AUTO_SETTLE_FAILED';
+  }
+  await save();
+ }
+ async function download(j,url){
+  try{
+   const rawHost=new URL(url).hostname.toLowerCase();j.resultHost=rawHost;
+   const provider=providerOf(j);
+   const hosts=[...(provider==='hubmodel'?[new URL(origins.hubmodel).hostname]:[]),...(channelMediaHosts[provider]??[]),...mediaHosts];
+   const transport=channelFetch;
+   let r;
+   {
+    const safe=approvedVideoResultUrl(url,hosts);
+    r=await transport(safe.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
+   }
+   for(let redirects=0;r.status>=300&&r.status<400&&redirects<3;redirects++){
+    const location=r.headers.get('location');await r.body?.cancel();
+    const next=approvedVideoResultUrl(location,hosts);
+    r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
+   }
+   if(r.status!==200||!r.body||!['video/mp4','application/octet-stream'].includes((r.headers.get('content-type')||'').split(';')[0].toLowerCase()))throw bad('VIDEO_VIDEO_FETCH_FAILED',502);
+   const length=r.headers.get('content-length');const size=length===null?null:Number(length);
+   const media=await storage.ingest({stream:r.body,length:size});if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
+   catch{j.previewError='VIDEO_PREVIEW_CONVERSION_FAILED';}}
+   j.status='ready';j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
+  }catch(e){j.status='download_pending';j.errorCode=e.code||'VIDEO_DOWNLOAD_FAILED';j.retryAt=Date.now()+(j.errorCode==='VIDEO_RESULT_HOST_NOT_APPROVED'?300000:60000);}
+  j.updatedAt=new Date().toISOString();await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
+ }
+ function releaseWaiting(j){
+  if(j.quote){control.routes[providerOf(j)].credit+=j.quote;j.released=true;revision++;}
+  delete j.input;
+ }
+ async function claim(j){
+  const provider=providerOf(j);
+  let plan,reserved;
+  try{
+   if(creditLedger&&!creditLedger.canSend(j.id))throw bad('CREDIT_APPROVAL_REQUIRED',409);
+   plan=compileVideo(j.input,resolveAsset,{forDispatch:true});
+   if(plan.requestHash!==j.requestHash)throw bad('VIDEO_REQUEST_CHANGED',409);
+   if(dispatchAsset)plan=compileVideo(j.input,dispatchAsset,{forDispatch:true});
+   reserved=await keyPool.reserveForInternalDispatch('video',provider,{authorize:async key=>{
+    // Model yang sakelar admin-nya OFF tidak dipakai dispatch (§5.3).
+    if(!modelEnabled(control.routes[provider],j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+    // Model harus ada di katalog live key (Periksa Koneksi) dan sakelar
+    // admin-nya ON — tidak ada fallback diam-diam ke model lain.
+    const verified=await channelModels(key,true);
+    if(!verified.includes(j.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+   }});
+  }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();creditLedger?.release(j.id);if(!managed)throw e;return;}
+  j.sentAt=new Date().toISOString();j.keyId=reserved.keyId;j.status='submission_unknown';delete j.input;
+  await save();
+  sending.add(j.id);
+  return async()=>{
+  try{
+   const a=channelAdapter(provider,reserved.secret,channelFetch);
+   const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
+  }catch(e){j.errorCode='VIDEO_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;}finally{sending.delete(j.id);}
+  j.updatedAt=new Date().toISOString();await save();
+  };
+ }
+ const engine=Object.freeze({
+  async init(){
+   await mkdir(folder,{recursive:true,mode:0o700});
+   if(managed)ledger=await openVideoLedger(folder);
+   const stored=ledger?.read();
+   if(stored){jobs=stored.jobs;control=normalizeControl(stored.control);revision=stored.revision;}
+   else try{
+    const s=await lstat(index);if(!s.isFile()||s.isSymbolicLink()||s.size>64000000)throw bad('VIDEO_HISTORY_CORRUPT');
+    const d=JSON.parse(await readFile(index,'utf8'));
+    if(d.version!==1||!Array.isArray(d.jobs)||d.jobs.length>500||d.jobs.some(j=>!j||!jobId.test(j.id)||(!accepted.has(j.status)&&j.status!=='succeeded')))throw bad('VIDEO_HISTORY_CORRUPT');
+    control=normalizeControl(d.control??initialControl());revision=d.revision??0;
+    // Older imports could stop between provider success and download_pending.
+    // Recover by polling/downloading the SAME task; never send a new paid POST.
+    const recovered=d.jobs.some(j=>j.status==='succeeded');
+    jobs=d.jobs.map(j=>j.status==='succeeded'?{...j,status:'download_pending',errorCode:null}:j);
+    if(recovered||managed)await save();
+   }catch(e){if(e.code!=='ENOENT')throw e;await save();}
+   for(const j of jobs.filter(j=>j.status==='ready'&&!j.assetId&&!j.assetError&&Date.now()-Date.parse(j.updatedAt)<72*3600000))await archive(j);
+   initialized=true;
+  },
+  // Only known provider task IDs are polled. A restart must never resubmit a job.
+  async close(){closing=true;await chain;await Promise.allSettled([...outbound,...polling.values()]);ledger?.close();ledger=null;},
+  // Auto-reset 72 jam (spec dramasaku-auto-reset-spec.md): job `ready`
+  // yang umurnya > 72 jam sejak selesai (jangkar updatedAt) berubah jadi
+  // 'expired', lalu file MP4-nya dihapus dari disk. Baris job + catatan
+  // settle/kredit TIDAK dihapus — hanya file hasil. File dipertahankan
+  // bila sha-nya milik job ready yang masih dalam jendela (keep-set),
+  // jadi unduhan/attach yang sedang berjalan tidak terganggu. Urutan
+  // aman: tandai expired + simpan DULU, baru hapus file. `now` bisa
+  // diinjeksi supaya tes deterministik (tanpa sleep). No-op bila engine
+  // belum init — sweeper latar tidak boleh menggagalkan start konsol.
+  async expireResults({now=Date.now()}={}){
+    if(!initialized)return {expired:[],removed:[]};
+    return serial(async()=>{
+      const cutoff=now-RESULT_TTL_MS,expired=[];
+      for(const j of jobs){
+        if(j.status!=='ready'||!j.mediaSha256)continue;
+        const readyAt=Date.parse(j.updatedAt||'');
+        if(!Number.isFinite(readyAt)||readyAt>cutoff)continue;
+        j.status='expired';j.updatedAt=new Date(now).toISOString();expired.push(j.id);
+      }
+      const live=new Set(jobs.filter(j=>j.status==='ready'&&j.mediaSha256).map(j=>j.mediaSha256));
+      const {removed}=await storage.pruneExpired({olderThanMs:RESULT_TTL_MS,keep:live,now});
+      if(expired.length)await save();
+      return {expired,removed};
+    });
+  },
+  usesAsset(id){return jobs.some(j=>j.status==='waiting'&&j.input?.assets?.some(ref=>ref.assetId===id));},
+  removeKey(id){return serial(async()=>{
+   const blocker=jobs.find(j=>j.keyId===id&&!terminal.has(j.status));
+   if(blocker)return {deleted:false,reason:'KEY_IN_USE_BY_JOB',jobId:blocker.id};
+   try{await keyPool.remove(id);}catch(e){return {deleted:false,reason:e?.code==='KEY_NOT_FOUND'||e?.code==='INVALID_KEY_ID'?'KEY_NOT_FOUND':'VAULT_WRITE_FAILED'};}
+   const after=await keyPool.list();
+   if(after.pools.some(p=>p.keys.some(k=>k.id===id)))return {deleted:false,reason:'VAULT_WRITE_FAILED'};
+   return {deleted:true,id};
+  });},
+  job(id){ready();return pub(find(id));},
+  byAction(actionId,projectId){const j=jobs.find(x=>x.actionId===actionId&&x.projectId===projectId&&x.source==='workflow');return j?pub(j):null;},
+  async channelModelIds(provider){
+   const {selected}=await keyPool.preview('video',provider);
+   if(!selected)return [];
+   // Routing per-key (§5.4): hanya model katalog live key yang sakelar
+   // admin-nya ON yang tampil di dropdown / availableModels.
+   const live=await channelModels(selected);
+   return live.filter((id)=>modelEnabled(control.routes[provider],id));
+  },
+  async prepare(input,resolver=resolveAsset,options={}){
+   validateStudioVideoReferences(input,resolver);
+   if(input?.model!=='dramasaku-seedance-2.5'){
+    // Model yang sakelar admin-nya OFF tidak bisa dipakai (§5.3) — sama
+    // seperti model yang tidak ada di katalog live key.
+    if(!modelEnabled(control.routes[modelProvider(input.model)],input.model))throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+    return compileVideo(input,resolver,options);
+   }
+   const eligible=routeSummary(control,jobs).filter(r=>r.enabled&&r.contractReady&&r.credit>=(routeMinEstimate(r.id)??r.quote)&&(control.mode==='auto'||r.id===control.manual))
+    .sort((a,b)=>Number(a.running>=a.limit)-Number(b.running>=b.limit)||a.priority-b.priority);
+   let last;
+   for(const r of eligible){
+    const key=await keyPool.preview('video',r.id);if(!key.selected)continue;
+    const live=await channelModels(key.selected);
+    // Hanya model Hubmodel yang sakelar admin-nya ON dan ada di katalog
+    // live key, sesuai urutan profil.
+    const candidates=enabledRouteModels(r.id,r).filter((id)=>live.includes(id));
+    for(const model of candidates){
+     try{return compileVideo({...input,model},resolver,options);}catch(e){last=e;}
+    }
+   }
+   throw last??bad('VIDEO_NO_ROUTE',409);
+  },
+  control(){return {mode:control.mode,manual:control.manual,revision,routes:routeSummary(control,jobs),managed,unknown:jobs.filter(j=>j.status==='submission_unknown'&&!sending.has(j.id)).map(pub)};},
+  // Estimasi live model+durasi (hold) dan estimasi termurah route (gate).
+  // Dipakai server.mjs (videoStatus, preview) — sumber tarifnya sama
+  // dengan settle (priceVideo), bukan tabel kedua.
+  estimateFor(provider,model,seconds){return estimateFor(provider,model,seconds);},
+  minEstimate(provider){return routeMinEstimate(provider);},
+  async configure(input){return serial(async()=>{
+   if(input.revision!==revision)throw bad('VIDEO_CONTROL_CHANGED',409);
+   const next=settingsUpdate(control,input);
+   if(next.routes[input.provider].enabled){
+    const key=(await keyPool.preview('video',input.provider)).selected;
+    if(!key)throw bad('VIDEO_NO_ACTIVE_KEY',409);
+    if(!(await channelModels(key,true)).length)throw bad('VIDEO_MODEL_NOT_AVAILABLE',409);
+   }
+   control=next;revision++;await save();return this.control();
+  });},
+  async reconcile({id,providerTaskId,outcome}){
+   return serial(async()=>{
+    const j=find(id);if(j.status!=='submission_unknown'||sending.has(id))throw bad('VIDEO_RECONCILE_INVALID',409);
+    if(outcome==='confirmed_not_created'){
+     j.status='failed';j.errorCode='VIDEO_NOT_CREATED';releaseWaiting(j);
+    }else{
+     if(!importedTaskId.test(providerTaskId??'')||jobs.some(x=>providerOf(x)===providerOf(j)&&x.providerTaskId===providerTaskId))throw bad('VIDEO_TASK_ID_INVALID');
+     await (await adapter(j)).getStatus(providerTaskId);
+     j.providerTaskId=providerTaskId;j.status='submitted';j.errorCode=null;j.feedback=null;
+    }
+    j.updatedAt=new Date().toISOString();await save();if(j.released)creditLedger?.release(j.id);return pub(j);
+   });
+  },
+  async cancel(id,owner){return serial(async()=>{const j=find(id);if(ownerOf(j)!==owner)throw bad('VIDEO_JOB_NOT_FOUND',404);
+   if(j.status!=='waiting')throw bad('VIDEO_ALREADY_SENT',409);
+   releaseWaiting(j);j.status='cancelled';j.updatedAt=new Date().toISOString();await save();creditLedger?.release(j.id);return pub(j);
+  });},
+  async pump(){
+   if(!managed||closing||!enabled)return;
+   const active=[];
+   for(const id of jobs.filter(x=>x.status==='waiting').map(j=>j.id)){
+    await serial(async()=>{
+     if(closing)return;
+     const j=find(id),route=control.routes[providerOf(j)];
+     if(j.status!=='waiting'||!route.enabled||jobs.filter(x=>providerOf(x)===providerOf(j)&&usesSlot(x)).length>=route.limit)return;
+     const send=await claim(j);if(!send)return;
+     const work=send().finally(()=>outbound.delete(work));outbound.add(work);active.push(work);
+    });
+   }
+   await Promise.all(active);
+  },
+  creditJob(id){const job=jobs.find(j=>j.id===id);return job?{released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
+  pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
+  motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
+  async list(owner=null){ready();const keys=await accounts();return {provider:'hubmodel',enabled,readOnlyEnabled,capabilityVerified,credentialVerified:keys.length>0,activationState:'manual',availableModels:await this.channelModelIds('hubmodel'),autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Hubmodel Seedance 2.5 · katalog live; kontrak terverifikasi 2026-12-01',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].filter(j=>j.status!=='expired').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
+  // Import a task already created on Hubmodel. Only GET status and GET media; no billable POST.
+  async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('VIDEO_READ_ONLY_IMPORT_DISABLED',403);
+   if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('VIDEO_TASK_ID_INVALID',422);
+   return serial(async()=>{
+    const existing=jobs.find(j=>providerOf(j)==='hubmodel'&&j.providerTaskId===providerTaskId);if(existing)return pub(existing);
+    if(!managed&&jobs.length>=500)throw bad('VIDEO_HISTORY_FULL',409);
+    const candidates=await accounts();const selected=keyId?candidates.find(k=>k.id===keyId):(candidates.length===1?candidates[0]:null);
+    if(!selected)throw bad(candidates.length>1?'VIDEO_SELECT_MATCHING_ACCOUNT':'VIDEO_ACCOUNT_NOT_AVAILABLE',409);
+    const secret=await keyPool.getForInternalTask(selected.id,'video','hubmodel');
+    const a=channelAdapter('hubmodel',secret,channelFetch);
+    // Verify visibility with the selected account before registering this task.
+    const result=await a.getStatus(providerTaskId);
+    const now=new Date().toISOString();const j={id:randomBytes(12).toString('hex'),model:'Video yang sudah ada',source:'imported',projectId,providerTaskId,keyId:selected.id,createdAt:now,updatedAt:now,status:result.state==='succeeded'?'download_pending':result.state,errorCode:result.errorCode||null};
+    jobs.push(j);await save();
+    if(result.state==='succeeded'){if(result.videoUrl)return download(j,result.videoUrl);j.errorCode='VIDEO_NO_VIDEO_URL';await save();}
+    return pub(j);
+   });
+  },
+  async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin'){
+   ready();
+   // One Gate (Tugas 5.1): seluruh gerbang submit jalan di videoGate.check()
+   // (video-gate.mjs) — pre-serial di sini, lalu diulang di dalam serial
+   // sebagai penjaga TOCTOU sebelum job dibuat. Urutan + kode error sama
+   // persis dengan gate inline sebelumnya; sisanya (hold → dispatch →
+   // polling) tidak berubah.
+   const request={input,consent,expectedRequestHash,expectedQuote,actionId,projectId,source,ownerId};
+   const first=await videoGate.check(request);
+   if(first.duplicate)return pub(first.duplicate);
+   return serial(async()=>{
+    const gated=await videoGate.check({...request,plan:first.plan});
+    if(gated.duplicate)return pub(gated.duplicate);
+    const {plan,provider,route,quote,estimate,clipKey,intentHash}=gated;
+    const now=new Date().toISOString();
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?quote:0,createdAt:now,updatedAt:now,status:'waiting'};
+    // Dana yang ditahan = estimasi (videoCap di ledger = jumlah hold; ambang
+    // overrun di settle ikut estimasi ini, bukan plafon — selisih biaya
+    // aktual di atas estimasi masuk jalur approveOverrun admin yang sudah ada).
+    creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:quote},expectedQuote??quote);
+    const price=snapshotPrice(provider,j.model);
+    if(price)j.price={...price,at:now};
+    if(managed){route.credit-=quote;revision++;}
+    jobs.push(j);
+    try{await save();}catch(error){jobs.pop();releaseWaiting(j);creditLedger?.release(j.id);throw error;}
+    if(!managed){const send=await claim(j);if(send)await send();}
+    return pub(j);
+   });
+  },
+  async check(id){ready();if(closing||(!enabled&&!readOnlyEnabled))throw bad('VIDEO_STATUS_CHECK_DISABLED',403);
+   if(polling.has(id))return polling.get(id);
+   const poll=async()=>{
+   const j=find(id);if(j.status==='submission_unknown')throw bad('VIDEO_MANUAL_RECONCILIATION_REQUIRED',409);
+   if(done.has(j.status)&&!(j.status==='failed'&&!j.errorCode))throw bad('VIDEO_JOB_NOT_POLLABLE',409);
+   if(!j.providerTaskId)throw bad('VIDEO_TASK_ID_MISSING',409);
+   let result;
+   try{const a=await adapter(j);result=await a.getStatus(j.providerTaskId);j.pollError=null;j.retryAt=0;j.pollFailures=0;}
+   catch(e){j.pollError=e.code??'VIDEO_POLL_UNAVAILABLE';j.pollFailures=(j.pollFailures??0)+1;j.retryAt=Date.now()+Math.max(e.retryMs||0,Math.min(300000,10000*2**Math.min(j.pollFailures,5)));await save();throw e;}
+   j.updatedAt=new Date().toISOString();
+   if(result.state==='succeeded'){
+     j.status='download_pending';await save();
+     if(!result.videoUrl){j.errorCode='VIDEO_NO_VIDEO_URL';j.retryAt=Date.now()+60000;await save();return pub(j);}
+     return download(j,result.videoUrl);
+   }
+   j.status=result.state;if(result.progress!=null)j.progress=result.progress;j.errorCode=result.errorCode||null;
+   if(result.state==='failed'){releaseWaiting(j);creditLedger?.release(j.id);}
+   await save();return pub(j);
+   };
+   const work=(managed?poll():serial(poll)).finally(()=>polling.delete(id));polling.set(id,work);return work;
+  },
+  async attach(id,projectId){ready();return serial(async()=>{
+   const j=find(id);
+   if(!archiveVideo||j.status!=='ready')throw bad('VIDEO_MEDIA_NOT_READY',404);
+   const media=await this.mediaPath(id);media.stream.destroy();
+   const asset=await archiveVideo(media.path,id,projectId);
+   if(projectId===(j.projectId??null)){j.assetId=asset.id;j.assetError=null;await save();}
+   return asset;
+  });},
+  async mediaPath(id,{preview=false}={}){ready();const j=find(id);if(j.status!=='ready'||!/^[a-f0-9]{64}$/.test(j.mediaSha256||''))throw bad('VIDEO_MEDIA_NOT_READY',404);
+   const path=join(folder,'mp4',j.mediaSha256+'.mp4'),s=await stat(path);if(!s.isFile()||s.size!==j.mediaBytes)throw bad('VIDEO_MEDIA_INVALID',409);
+   if(managed&&preview){
+    let playable;try{playable=await preparePreview(path);}catch{throw bad('VIDEO_PREVIEW_CONVERSION_FAILED',503);}
+    if(playable!==path)return {path:playable,size:(await stat(playable)).size,stream:createReadStream(playable)};
+   }
+   return {path,size:s.size,stream:createReadStream(path)};
+  }
+ });
+ // One Gate (Tugas 5.1): satu fungsi bernama untuk gerbang submit.
+ // Dibuat di sini supaya deps-nya (prepare, estimateFor, checkDispatch,
+ // control/jobs live) diambil dari closure yang sama dengan submit().
+ const videoGate=createVideoGate({
+  prepare:(input,opts)=>engine.prepare(input,resolveAsset,opts),
+  keyPool,creditLedger,estimateFor,checkDispatch,
+  enabled,capabilityVerified,managed,
+  control:()=>control,jobs:()=>jobs,
+ });
+ return engine;
+}

@@ -2,7 +2,7 @@
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {mkdir,readFile,writeFile,rename,stat} from 'node:fs/promises';
 import {dirname,resolve,basename,join} from 'node:path';
-const slots=new Set(['story_llm','image','video','volcengine_las','voice','voice_aiide','publishing']);
+const slots=new Set(['story_llm','image','video','voice','publishing']);
 export function validateSlot(slot){if(!slots.has(slot))throw Error('INVALID_PROVIDER_SLOT');return slot;}
 export function validateVaultKey(base64){
   if(typeof base64!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(base64))throw Error('VAULT_KEY_INVALID');

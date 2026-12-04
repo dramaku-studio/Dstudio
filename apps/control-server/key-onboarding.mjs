@@ -1,4 +1,9 @@
-const providers={aiide:['video','AIIDE Video'],volcengine:['video','Volcengine Video'],google:['creative','Google'],openai:['creative','OpenAI'],other:['creative','Lainnya']};
+// Dramasaku satu provider: hanya Hubmodel (+ 'Lainnya' untuk layanan kreatif
+// bila penyedia lain diverifikasi nanti — pola plug-in, lihat
+// docs/DRAMASAKU_RESET_2026-12-01.md). Auto-deteksi format secret DIHAPUS
+// 1 Des 2026: format ambigu wajib pilih penerbit key secara eksplisit
+// sebelum disimpan.
+const providers={hubmodel:['video','Hubmodel'],other:['creative','Lainnya']};
 function invalid(code){
  throw Object.assign(new Error(code),{code,status:422});
 }
@@ -8,17 +13,17 @@ export function keyOnboardingInput(input){
  if(keys.some(k=>!['secret','provider','group','label','dailyLimit','priority','enabled'].includes(k)))invalid('KEY_INPUT_INVALID');
  if(keys.some(k=>k!=='provider'&&k!=='secret')){
   if(!input.group||!input.provider)invalid('KEY_INPUT_INVALID');
+  // Jalur lanjutan pun hanya boleh hubmodel/'other' — provider lain ditolak
+  // di sini (bukan cuma di auto-deteksi), supaya tidak ada key provider
+  // lain yang bisa masuk lewat form lanjutan.
+  if(!Object.hasOwn(providers,input.provider))invalid('KEY_INPUT_INVALID');
   return input;
  }
  const secret=input.secret;
  if(typeof secret!=='string'||secret.length<12)invalid('KEY_INPUT_INVALID');
  let provider=input.provider;
- if(provider===undefined){
-  if(/^sk-(proj|svcacct)-/.test(secret))provider='openai';
-  else if(/^AIza[A-Za-z0-9_-]{35}$/.test(secret))provider='google';
-  else invalid('KEY_PROVIDER_REQUIRED');
- }
+ if(provider===undefined)invalid('KEY_PROVIDER_REQUIRED');
  if(!Object.hasOwn(providers,provider))invalid('KEY_INPUT_INVALID');
  const [group,label]=providers[provider];
- return {group,provider,label,secret,dailyLimit:provider==='aiide'?null:100,priority:5,enabled:true};
+ return {group,provider,label,secret,dailyLimit:provider==='hubmodel'?null:100,priority:5,enabled:true};
 }

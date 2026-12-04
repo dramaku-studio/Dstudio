@@ -2,34 +2,33 @@ const bad = (code, status = 422) =>
   Object.assign(new Error(code), { code, status });
 const schema =
   'Return JSON only. Fields: assets [{id,name,kind:character|environment|prop|audio,description,choice:"",assetId:null,sha256:null}], scenes [{id,title,summary}], shots [{id,sceneId,title,description,duration:integer seconds,dialogue,camera,audio,assetIds:[asset requirement IDs],storyboardAssetId:null,prompt:""}], hardGoals [{id,text}]. Durations must sum exactly to target.duration. Preserve screenplay dialogue and chronology. Mark creative proposals in descriptions. Every scene and shot has a unique ID. Use at most 80 assets, 80 scenes, 120 shots. Each shot 1–60 seconds.';
+// Analisis/QC workflow via Hubmodel chat completions (satu-satunya
+// provider aktif). Key diambil dari pool video Hubmodel; model teks
+// divalidasi polanya saja — Hubmodel menolak model yang tidak ada
+// (WORKFLOW_LLM_FAILED). Verifikasi key live dilakukan admin lewat
+// Periksa Koneksi, bukan di sini.
 export async function runWorkflowLlm({
   data,
   operation,
   model,
   keyPools,
-  activation,
   fetchImpl = fetch,
   consent,
 }) {
   if (consent !== "I_ACCEPT_PROVIDER_CHARGES")
     throw bad("WORKFLOW_LLM_CONSENT", 403);
-  if (!activation) throw bad("WORKFLOW_LLM_OFFLINE", 409);
-  const status = await activation.status();
-  if (!status.ready) throw bad("AIIDE_KEY_NOT_VERIFIED", 409);
   if (
     typeof model !== "string" ||
-    !status.catalogModels.includes(model) ||
     !/(deepseek|claude|gpt-|gemini|kimi|glm)/i.test(model) ||
     /(image|audio|video|veo|sora)/i.test(model)
   )
     throw bad("WORKFLOW_LLM_MODEL");
-  const pool = await keyPools.preview("video", "aiide");
-  if (!pool.selected || pool.selected.id !== status.keyId)
-    throw bad("AIIDE_NO_ACTIVE_KEY", 409);
+  const pool = await keyPools.preview("video", "hubmodel");
+  if (!pool.selected) throw bad("VIDEO_NO_ACTIVE_KEY", 409);
   const key = await keyPools.getForInternalTask(
     pool.selected.id,
     "video",
-    "aiide",
+    "hubmodel",
   );
   const qc = operation === "qc";
   const system = qc
@@ -38,7 +37,7 @@ export async function runWorkflowLlm({
       schema;
   let response;
   try {
-    response = await fetchImpl("https://api.aiide.com/v1/chat/completions", {
+    response = await fetchImpl("https://huatianli.cc/v1/chat/completions", {
       method: "POST",
       headers: {
         authorization: "Bearer " + key,

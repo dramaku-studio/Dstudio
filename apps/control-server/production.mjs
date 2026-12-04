@@ -1,16 +1,22 @@
+import {normalizeMotionSpec} from '../../packages/workflow/src/motion.mjs';
+import {normalizeImageSpec,compileImagePrompt} from '../../packages/workflow/src/image.mjs';
 /** Durable local team workflow. Reviews are named operator attestations, not remote RBAC. */
-import {mkdir,readFile,open,rename,stat,rm,chmod} from 'node:fs/promises';
+import {mkdir,readFile,open,rename,stat,rm,chmod,readdir,unlink} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {RESULT_TTL_MS} from '../../packages/media/src/local-store.mjs';
 import {portableHash} from './workspace.mjs';
 const exec=promisify(execFile),clone=structuredClone;
 const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const text=(s,n,optional=false)=>{if(typeof s!=='string'||s.length>n||(!optional&&!s.trim()))throw bad('PRODUCTION_TEXT_INVALID');return s.trim();};
 const blank=()=>({revision:0,briefs:[],reviews:[],timeline:{clips:[],audioAssetId:null},events:[],renders:[]});
+// Tanggal hapus render film lokal: 72 jam setelah selesai (jangkar
+// finishedAt). null bila belum selesai / tanggal tidak valid.
+const renderExpiresAt=j=>{if(j.status!=='ready')return null;const t=Date.parse(j.finishedAt||'');return Number.isFinite(t)?new Date(t+RESULT_TTL_MS).toISOString():null;};
 export function createProductionStore({root,workspace,assets,execImpl=exec}){
  const folder=resolve(root),file=join(folder,'production.json');let projects={},chain=Promise.resolve(),renderBusy=false;
  const renderSources=new Set();
@@ -60,8 +66,9 @@ export function createProductionStore({root,workspace,assets,execImpl=exec}){
     const reviews=p.reviews.filter(r=>assets.resolveAsset(r.assetId));
     const clips=p.timeline.clips.filter(c=>assets.resolveAsset(c.assetId));
     const audioAssetId=assets.resolveAsset(p.timeline.audioAssetId)?p.timeline.audioAssetId:null;
-    if(reviews.length===p.reviews.length&&clips.length===p.timeline.clips.length&&audioAssetId===p.timeline.audioAssetId)continue;
-    next[key]={...p,reviews,timeline:{clips,audioAssetId},events:[...p.events]};
+    const briefs=p.briefs.map(b=>b.motionSpec?{...b,motionSpec:{...b.motionSpec,imageId:assets.resolveAsset(b.motionSpec.imageId)?b.motionSpec.imageId:null,videoId:assets.resolveAsset(b.motionSpec.videoId)?b.motionSpec.videoId:null}}:b.imageSpec?{...b,imageSpec:{...b.imageSpec,references:b.imageSpec.references.filter(id=>assets.resolveAsset(id))}}:b);
+    if(JSON.stringify(briefs)===JSON.stringify(p.briefs)&&reviews.length===p.reviews.length&&clips.length===p.timeline.clips.length&&audioAssetId===p.timeline.audioAssetId)continue;
+    next[key]={...p,briefs,reviews,timeline:{clips,audioAssetId},events:[...p.events]};
     event(next[key],'Referensi aset yang sudah dihapus dilepas dari proyek');
     changed=true;
    }
@@ -70,11 +77,60 @@ export function createProductionStore({root,workspace,assets,execImpl=exec}){
     try{await persist();}catch(error){projects=previous;throw error;}
    }
   });},
-  async state(){await chain;const {w,key,hash}=await context(),p=clone(projects[key]||blank());const signature=renderSignature(p,hash);return {...p,projectHash:hash,projectId:key,projectName:w?.input.projectName||null,shotCount:w?.plan.shots.length||0,approvedAssets:p.reviews.filter(r=>approved(p,r.assetId,hash)).length,renders:p.renders.map(j=>({...j,current:j.signature===signature})),paidCalls:0};},
-  async brief(input){return mutate(input,(p,w)=>{
+  // Auto-reset 72 jam (spec dramasaku-auto-reset-spec.md; penyamaan kedua
+  // studio, keputusan Mas Ardi 2 Des 2026 09:58 WIB): render film lokal
+  // juga hasil engine yang tersimpan di akun — file MP4-nya terhapus 72
+  // jam setelah selesai (jangkar finishedAt), entrinya hilang dari daftar
+  // (state). Riwayatnya tetap ada di log event proyek. Render yang sedang
+  // berjalan (status rendering = inUse) dilewati sapuan ini; file-nya baru
+  // terhapus di sapuan berikutnya setelah selesai + kedaluwarsa. File yatim
+  // (tanpa entri — mis. terpotong batas 30 render, atau sisa render gagal)
+  // yang berumur > 72 jam (mtime) ikut dibersihkan. Hanya file hasil
+  // <id>.mp4 yang disentuh — aset sumber/timeline/brief tidak disentuh.
+  // Urutan aman: hapus entri + simpan DULU, baru hapus file — media()
+  // menolak karena entrinya sudah tidak ada. `now` bisa diinjeksi supaya
+  // tes deterministik (tanpa sleep).
+  async expireRenders({now=Date.now()}={}){
+    return serial(async()=>{
+      const cutoff=now-RESULT_TTL_MS,expired=[];
+      for(const p of Object.values(projects)){
+        const doomed=(p.renders||[]).filter(j=>{if(j.status!=='ready')return false;const t=Date.parse(j.finishedAt||'');return Number.isFinite(t)&&t<=cutoff;});
+        if(!doomed.length)continue;
+        const ids=new Set(doomed.map(j=>j.id));
+        p.renders=p.renders.filter(j=>!ids.has(j.id));
+        expired.push(...doomed.map(j=>j.id));
+        event(p,'Render film lokal terhapus otomatis (72 jam)');
+      }
+      if(expired.length)await persist();
+      // Sapu file: pertahankan milik render yang masih hidup (ready dalam
+      // jendela, atau rendering = inUse); hapus yang mtime-nya > 72 jam.
+      const live=new Set();
+      for(const p of Object.values(projects))for(const j of p.renders||[]){
+        if(j.status==='rendering'){live.add(j.id);continue;}
+        if(j.status!=='ready')continue;
+        const t=Date.parse(j.finishedAt||'');
+        if(!Number.isFinite(t)||t>cutoff)live.add(j.id);
+      }
+      const removed=[];
+      let entries;try{entries=await readdir(folder);}catch(e){if(e.code==='ENOENT')return {expired,removed};throw e;}
+      for(const name of entries){
+        const m=/^([a-f0-9]{24})\.mp4$/.exec(name);if(!m||live.has(m[1]))continue;
+        let s;try{s=await stat(join(folder,name));}catch{continue;}
+        if(!s.isFile()||s.mtimeMs>cutoff)continue;
+        try{await unlink(join(folder,name));removed.push(name);}catch{}
+      }
+      return {expired,removed};
+    });
+  },
+  async state(){await chain;const {w,key,hash}=await context(),p=clone(projects[key]||blank());const signature=renderSignature(p,hash);return {...p,projectHash:hash,projectId:key,projectName:w?.input.projectName||null,shotCount:w?.plan.shots.length||0,approvedAssets:p.reviews.filter(r=>approved(p,r.assetId,hash)).length,renders:p.renders.map(j=>({...j,current:j.signature===signature,expiresAt:renderExpiresAt(j)})),paidCalls:0};},
+  async brief(input){return mutate(input,async(p,w)=>{
    if(!['image','motion'].includes(input.kind))throw bad('BRIEF_KIND_INVALID');
-   const prompt=text(input.prompt,4000),shotId=input.shotId?text(input.shotId,80):null;if(shotId&&!w.plan.shots.some(s=>s.id===shotId))throw bad('SHOT_NOT_FOUND');
-   if(p.briefs.length>=200)throw bad('BRIEF_LIMIT');p.briefs.unshift({id:randomBytes(12).toString('hex'),kind:input.kind,prompt,shotId,createdAt:new Date().toISOString()});event(p,'Draf '+(input.kind==='image'?'gambar':'gerak')+' disimpan');
+   const prompt=text(input.prompt,20000),shotId=input.shotId?text(input.shotId,80):null;if(shotId&&!w.plan.shots.some(s=>s.id===shotId))throw bad('SHOT_NOT_FOUND');
+   if(p.briefs.length>=200)throw bad('BRIEF_LIMIT');
+   const motionSpec=input.motionSpec===undefined?null:normalizeMotionSpec(input.motionSpec);if(motionSpec){if(input.kind!=='motion')throw bad('MOTION_INPUT_INVALID');const owner=(await context()).key;for(const ref of [motionSpec.imageId,motionSpec.videoId].filter(Boolean)){const a=assets.resolveAsset(ref);if(!a||a.projectId&&a.projectId!==owner||ref===motionSpec.imageId&&a.kind!=='image'||ref===motionSpec.videoId&&a.kind!=='video')throw bad('MOTION_REFERENCE_MISSING');await assets.inspectAsset(ref);await assets.pinMaster(ref,owner);}}
+   const imageSpec=input.imageSpec===undefined?null:normalizeImageSpec(input.imageSpec);
+   if(imageSpec){const owner=(await context()).key;if(input.kind!=='image')throw bad('IMAGE_DIRECTION_INVALID');for(const id of imageSpec.references){const a=assets.resolveAsset(id);if(!a||a.kind!=='image'||a.projectId&&a.projectId!==owner)throw bad('IMAGE_REFERENCE_MISSING');await assets.inspectAsset(id);}compileImagePrompt(prompt,imageSpec,id=>assets.resolveAsset(id));for(const id of imageSpec.references)await assets.pinMaster(id,owner);}
+   p.briefs.unshift({id:randomBytes(12).toString('hex'),kind:input.kind,prompt,shotId,...(imageSpec?{imageSpec}:{}),...(motionSpec?{motionSpec}:{}),createdAt:new Date().toISOString()});event(p,'Draf '+(input.kind==='image'?'gambar':'gerak')+' disimpan');
   });},
   async review(input){return mutate(input,async(p,w,hash)=>{
    const a=await assets.inspectAsset(input.assetId);if(!['approved','revision'].includes(input.decision))throw bad('REVIEW_DECISION_INVALID');

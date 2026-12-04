@@ -7,7 +7,7 @@ import {dirname,resolve,basename,join} from 'node:path';
 import {validateVaultKey} from './vault.mjs';
 
 const GROUPS=['creative','video'];
-const PROVIDERS=['aiide','volcengine','google','openai','other'];
+const PROVIDERS=['hubmodel','google','openai','other'];
 const STRATEGIES=['priority','round_robin'];
 const bad=(code)=>Object.assign(new Error(code),{code,status:422});
 const today=()=>new Date().toISOString().slice(0,10);
@@ -19,7 +19,7 @@ const validGroup=(value)=>{if(!GROUPS.includes(value))throw bad('INVALID_KEY_GRO
 const validProvider=(value)=>{if(!PROVIDERS.includes(value))throw bad('INVALID_KEY_PROVIDER');return value;};
 const validStrategy=(value)=>{if(!STRATEGIES.includes(value))throw bad('INVALID_ROUTING_STRATEGY');return value;};
 function validateDailyLimit(value,group,provider){
- if(value===null&&group==='video'&&provider==='aiide')return;
+ if(value===null&&group==='video'&&provider==='hubmodel')return;
  validInt(value,1,100000,'INVALID_DAILY_LIMIT');
 }
 const remaining=(item,day)=>item.dailyLimit===null?null:item.dailyLimit-(item.usageDay===day?item.usedToday:0);
@@ -102,7 +102,7 @@ export function createEncryptedKeyPools({file,key,clock=today}={}){
      if(typeof id!=='string'||!/^[a-f0-9]{24}$/.test(id))throw bad('INVALID_KEY_ID');
      return serialize(async()=>{const data=await read(),item=data.items.find(i=>i.id===id);
        if(!item)throw bad('KEY_NOT_FOUND');
-       if(item.provider!=='aiide'||item.group!=='creative'||item.usedToday!==0)throw bad('KEY_MOVE_NOT_ALLOWED');
+       if(item.provider!=='hubmodel'||item.group!=='creative'||item.usedToday!==0)throw bad('KEY_MOVE_NOT_ALLOWED');
        item.group='video';await save(data);return mask(item,clock());
      });
    },

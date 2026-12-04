@@ -11,6 +11,9 @@ export function validTeamPassword(value){
 
 export function teamPassword(file){
  return {
+  async configured(){
+   try{await readFile(file);return true;}catch(error){if(error.code==='ENOENT')return false;throw error;}
+  },
   async verify(value){
    if(typeof value!=='string'||value.length>256)return false;
    let record;

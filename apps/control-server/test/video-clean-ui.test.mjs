@@ -13,7 +13,7 @@ const scope=ui.slice(ui.indexOf('id="video-studio"'),ui.indexOf('id="film-studio
 test('CP017 clean: one visible Generate Video action, one player, import behind collapsed panel',()=>{
  assert.match(scope,/<button[^>]*id="sd-live"[^>]*>Hasilkan Video<\/button>/);
  assert.equal((scope.match(/id="sd-live-player"/g)||[]).length,1);
- assert.match(scope,/<details class="simple-task-recovery" id="sd-aiide-recovery">/);
+ assert.match(scope,/<details class="simple-task-recovery" id="sd-video-recovery">/);
  assert.doesNotMatch(scope,/Hasil &amp; Karya|validated server-side|Daftarkan ke AIIDE|Recent video drafts/);
  assert.match(scope,/id="sd-video-download"/);
 });

@@ -9,7 +9,7 @@ import {createProductionStore} from '../production.mjs';
 import {createProjectPackages} from '../project-package.mjs';
 import {createSeedanceLocalStore} from '../../../packages/media/src/seedance-local-store.mjs';
 import {createLocalTtsEngine} from '../tts-engine.mjs';
-import {testAiideLocally} from '../aiide-local-test.mjs';
+import {testVideoLocally} from '../video-local-test.mjs';
 import {createLocalConsole} from '../server.mjs';
 const creative={projectName:'Internal handoff QA',screenplay:'INT. STUDIO - DAY\nRANI\nAku pulang.\nRani masuk ke studio.',visualStyle:'Cinematic warm light',characters:[{name:'RANI',appearance:'Adult with dark hair',wardrobe:'Red jacket'}],shotsPerScene:1,durationSec:5};
 const video=await readFile(new URL('../../../fixtures/fixture-video.mp4',import.meta.url));
@@ -26,11 +26,11 @@ async function harness(){
 test('video drafts restore complete settings, frames and their order after restart; local transport needs no key',async()=>{
  const h=await harness();try{
   const a=await h.assets.addAsset(png,'first.png',{projectId:h.projectId}),b=await h.assets.addAsset(png,'last.png',{projectId:h.projectId});
-  const input={model:'doubao-seedance-2-0-fast-260128',mode:'first_last',prompt:'Match the first and final frame.',duration:7,resolution:'provider_default',ratio:'16:9',generateAudio:false,watermark:true,promptLanguage:'en',assets:[{assetId:a.id,role:'first_frame'},{assetId:b.id,role:'last_frame'}]};
-  const {job}=await h.assets.createJob(input,{provider:'aiide',projectId:h.projectId});
+  const input={model:'seedance2.5-S（全参考）',mode:'reference',prompt:'Match the first and final frame.',duration:5,resolution:'720p',ratio:'16:9',generateAudio:false,watermark:false,promptLanguage:'en',assets:[{assetId:a.id,role:'reference_image'},{assetId:b.id,role:'reference_image'}]};
+  const {job}=await h.assets.createJob(input,{provider:'hubmodel',projectId:h.projectId});
   const restarted=createSeedanceLocalStore({root:join(h.root,'assets')});await restarted.init();const restored=await restarted.getJob(job.id);
-  assert.deepEqual(restored.request,{...input,provider:'aiide',draft:false});
-  const result=await testAiideLocally(restored.request,restarted);assert.equal(result.state,'passed_local');assert.equal(result.outboundRequests,0);assert.equal(result.paidCalls,0);assert.equal(result.liveVerified,false);assert.equal(result.plan.missingReferences.length,2);
+  assert.deepEqual(restored.request,{...input,draft:false});
+  const result=await testVideoLocally(restored.request,restarted);assert.equal(result.state,'passed_local');assert.equal(result.outboundRequests,0);assert.equal(result.paidCalls,0);assert.equal(result.liveVerified,false);assert.equal(result.plan.missingReferences.length,2);
   const onDisk=await readFile(join(h.root,'assets/index.json'),'utf8');assert.ok(!onDisk.includes('local-contract-fixture-NOT-A-KEY'));
  }finally{await h.close();}
 });
@@ -58,7 +58,7 @@ test('film renders reviewed real local media to playable MP4, preserves inputs a
   assert.equal(s.renders[0].status,'ready');assert.equal(s.renders[0].current,true);assert.equal(s.renders[0].duration,1);
   const output=await h.production.media(s.renders[0].id),bytes=await readFile(output.path);output.stream.destroy();assert.equal(bytes.toString('ascii',4,8),'ftyp');assert.ok(bytes.length>1000);
   assert.deepEqual((await h.assets.readAsset(a.id)).bytes,before);
-  await h.production.timeline({...await h.expected(),clips:[{assetId:a.id,start:0,duration:1.5}],audioAssetId:null});assert.equal((await h.production.state()).renders[0].current,false);
+  const img=await h.assets.addAsset(png,'frame.png',{projectId:h.projectId});await h.production.timeline({...await h.expected(),clips:[{assetId:img.id,start:0,duration:1}],audioAssetId:null});assert.equal((await h.production.state()).renders[0].current,false);
  }finally{await h.close();}
 });
 test('team package round-trip includes media, ordered drafts, narration, review notes; excludes secrets and requires recipient review',async()=>{
@@ -67,14 +67,14 @@ test('team package round-trip includes media, ordered drafts, narration, review 
   await source.production.brief({...await source.expected(),kind:'image',prompt:'Hand-painted room.'});
   await source.production.review({...await source.expected(),assetId:a.id,reviewer:'Art director',decision:'approved',note:'Use this frame'});
   await source.production.timeline({...await source.expected(),clips:[{assetId:a.id,start:0,duration:2}],audioAssetId:null});
-  await source.assets.createJob({model:'doubao-seedance-2-0-260128',mode:'image_to_video',prompt:'Gentle camera movement.',duration:5,resolution:'provider_default',ratio:'16:9',generateAudio:false,assets:[{assetId:a.id,role:'first_frame'}]},{provider:'aiide',projectId:source.projectId});
-  await source.tts.draft({provider:'openai',voice:'coral',language:'id',speed:1.25,text:'Narasi untuk tim.'},{projectId:source.projectId});
+  await source.assets.createJob({model:'seedance2.5-S（全参考）',mode:'reference',prompt:'Gentle camera movement.',duration:5,resolution:'720p',ratio:'16:9',generateAudio:false,assets:[{assetId:a.id,role:'reference_image'}]},{provider:'hubmodel',projectId:source.projectId});
+  await source.tts.draft({provider:'hubmodel',voice:'coral',language:'id',speed:1.25,text:'Narasi untuk tim.'},{projectId:source.projectId});
   await writeFile(join(source.root,'keys.enc.json'),'SECRET-DO-NOT-EXPORT');
   const bundle=await source.packages.export(),raw=JSON.stringify(bundle);assert.ok(!raw.includes('DO-NOT-EXPORT'));assert.equal(bundle.payload.assets.length,1);assert.equal(bundle.payload.voiceDrafts[0].text,'Narasi untuk tim.');
   const state=await target.production.state();await target.packages.import({bundle,replace:true,expectedCurrentInputHash:state.projectHash,expectedProductionRevision:state.revision});
   const result=await target.production.state();assert.equal(result.projectId,source.projectId);assert.equal(result.approvedAssets,0);assert.equal(result.reviews[0].decision,'revision');assert.equal(result.briefs[0].prompt,'Hand-painted room.');
   assert.notEqual(result.timeline.clips[0].assetId,a.id);assert.deepEqual((await target.assets.readAsset(result.timeline.clips[0].assetId)).bytes,png);
-  assert.equal((await target.tts.exportDrafts(source.projectId))[0].text,'Narasi untuk tim.');assert.equal(target.assets.listJobs()[0].provider,'aiide');
+  assert.equal((await target.tts.exportDrafts(source.projectId))[0].text,'Narasi untuk tim.');assert.equal(target.assets.listJobs()[0].provider,'hubmodel');
   assert.equal(target.assets.listAssets()[0].providerReference,undefined);await assert.rejects(target.production.render({...await target.expected()}),{code:'MEDIA_REVIEW_REQUIRED'});
  }finally{await source.close();await target.close();}
 });
@@ -89,22 +89,22 @@ test('corrupt/unknown/stale packages fail before the active project or productio
 });
 test('new HTTP routes require session/CSRF; configured API key and successful local mode test never enable paid generation',async()=>{
  const root=await mkdtemp(join(tmpdir(),'studio-internal-http-'));let hits=0;
- const config={port:41000+Math.floor(Math.random()*1000),adminToken:'internal-test-token-long-enough',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault.enc.json'),aiideReadOnlyEnabled:true,aiideVideoFetchImpl:async()=>{hits++;throw Error('No external requests');}};
+ const config={port:41000+Math.floor(Math.random()*1000),adminToken:'internal-test-token-long-enough',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault.enc.json'),readOnlyEnabled:true,videoFetchImpl:async()=>{hits++;throw Error('No external requests');}};
  const app=createLocalConsole(config);await app.listen();const base=`http://127.0.0.1:${config.port}`;
  try{
-  for(const path of ['/api/production','/api/aiide-video/catalog','/api/aiide-video/drafts','/api/project-package/export','/api/studio/status'])assert.equal((await fetch(base+path)).status,401);
+  for(const path of ['/api/production','/api/video/catalog','/api/video/drafts','/api/project-package/export','/api/studio/status'])assert.equal((await fetch(base+path)).status,401);
   const login=await fetch(base+'/api/login',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({token:config.adminToken})}),session=await login.json(),cookie=login.headers.get('set-cookie').split(';')[0];
   const post=async(path,body,csrf=true)=>{const r=await fetch(base+path,{method:'POST',headers:{cookie,origin:base,'content-type':'application/json',...(csrf?{'x-dramasaku-csrf':session.csrf}:{})},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};};
   assert.equal((await post('/api/production/brief',{},false)).status,403);
-  await post('/api/key-pools',{group:'video',provider:'aiide',label:'Fake local test',secret:'dummy-internal-api-key'});
-  const input={model:'happyhorse-1.0-t2v',mode:'text_to_video',prompt:'A car drives away.',duration:5,resolution:'720p',ratio:'16:9',assets:[],generateAudio:false};
-  const local=await post('/api/aiide-video/test',input);assert.equal(local.status,200);assert.equal(local.data.outboundRequests,0);
-  assert.equal((await post('/api/aiide-video/submit',{input,consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);assert.equal((await post('/api/tts/generate',{input:{text:'test'},consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);
+  await post('/api/key-pools',{group:'video',provider:'hubmodel',label:'Fake local test',secret:'dummy-internal-api-key'});
+  const input={model:'seedance2.5-S（全参考）',mode:'text_to_video',prompt:'A car drives away.',duration:5,resolution:'720p',ratio:'16:9',assets:[],generateAudio:false};
+  const local=await post('/api/video/test',input);assert.equal(local.status,200);assert.equal(local.data.outboundRequests,0);
+  assert.equal((await post('/api/video/submit',{input,consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);assert.equal((await post('/api/tts/generate',{input:{text:'test'},consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);
   assert.equal((await(await fetch(base+'/api/health')).json()).paidCallsEnabled,false);assert.equal(hits,0);
  }finally{await new Promise(r=>app.server.close(r));await rm(root,{recursive:true,force:true});}
 });
 
-test('identical frame bytes retain separate reference IDs during project import',async()=>{const a=await harness(),b=await harness();try{const first=await a.assets.addAsset(png,'first.png',{projectId:a.projectId}),last=await a.assets.addAsset(png,'last.png',{projectId:a.projectId});await a.assets.createJob({model:'doubao-seedance-2-0-260128',mode:'first_last',prompt:'Loop back to the first frame.',duration:5,resolution:'provider_default',ratio:'16:9',assets:[{assetId:first.id,role:'first_frame'},{assetId:last.id,role:'last_frame'}]},{provider:'aiide',projectId:a.projectId});const state=await b.production.state();await b.packages.import({bundle:await a.packages.export(),replace:true,expectedCurrentInputHash:state.projectHash,expectedProductionRevision:state.revision});const request=(await b.assets.getJob(b.assets.listJobs()[0].id)).request;assert.notEqual(request.assets[0].assetId,request.assets[1].assetId);assert.deepEqual(request.assets.map(x=>x.role),['first_frame','last_frame']);}finally{await a.close();await b.close();}});
+test('identical frame bytes retain separate reference IDs during project import',async()=>{const a=await harness(),b=await harness();try{const first=await a.assets.addAsset(png,'first.png',{projectId:a.projectId}),last=await a.assets.addAsset(png,'last.png',{projectId:a.projectId});await a.assets.createJob({model:'seedance2.5-S（全参考）',mode:'reference',prompt:'Loop back to the first frame.',duration:5,resolution:'720p',ratio:'16:9',assets:[{assetId:first.id,role:'reference_image'},{assetId:last.id,role:'reference_image'}]},{provider:'hubmodel',projectId:a.projectId});const state=await b.production.state();await b.packages.import({bundle:await a.packages.export(),replace:true,expectedCurrentInputHash:state.projectHash,expectedProductionRevision:state.revision});const request=(await b.assets.getJob(b.assets.listJobs()[0].id)).request;assert.notEqual(request.assets[0].assetId,request.assets[1].assetId);assert.deepEqual(request.assets.map(x=>x.role),['reference_image','reference_image']);}finally{await a.close();await b.close();}});
 
 test('deleted library media detaches from reviews and timeline, drafts stay editable and export remains portable',async()=>{
  const h=await harness();
@@ -112,8 +112,8 @@ test('deleted library media detaches from reviews and timeline, drafts stay edit
   const a=await h.assets.addAsset(png,'source.png',{projectId:h.projectId});
   await h.production.review({...await h.expected(),assetId:a.id,reviewer:'QA',decision:'approved',note:''});
   await h.production.timeline({...await h.expected(),clips:[{assetId:a.id,start:0,duration:1}]});
-  const plan={model:'doubao-seedance-2-0-fast-260128',mode:'image_to_video',prompt:'A frame',duration:5,resolution:'provider_default',ratio:'16:9',assets:[{assetId:a.id,role:'first_frame'}]};
-  const {job}=await h.assets.createJob(plan,{provider:'aiide',projectId:h.projectId});
+  const plan={model:'seedance2.5-S（全参考）',mode:'reference',prompt:'A frame',duration:5,resolution:'720p',ratio:'16:9',assets:[{assetId:a.id,role:'reference_image'}]};
+  const {job}=await h.assets.createJob(plan,{provider:'hubmodel',projectId:h.projectId});
   await h.assets.removeAsset(a.id,h.projectId);await h.production.pruneMissingAssets();
   const state=await h.production.state();assert.equal(state.timeline.clips.length,0);assert.equal(state.reviews.length,0);
   assert.equal((await h.assets.getJob(job.id)).request.prompt,plan.prompt);

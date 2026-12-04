@@ -21,6 +21,6 @@
     "console:start": "node scripts/start-local-console.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   }
 }
