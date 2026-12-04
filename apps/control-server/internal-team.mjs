@@ -6,6 +6,7 @@ export function hubmodelWalletStatus(){
 }
 const paidPaths=new Set(['/api/video/submit','/api/motion/generate','/api/images/generate','/api/tts/generate','/api/workflow/dispatch','/api/workflow/analyse']);
 export function teamMutationError(method,path){
+ if(method==='GET'&&['/api/credits/me','/api/credits/prices','/api/video-control'].includes(path))return 'LEGACY_ADMIN_ACTION_RETIRED';
  if(!['POST','PUT','PATCH','DELETE'].includes(method))return null;
  if(path==='/api/video/preview'||path==='/api/motion/preview')return 'HUBMODEL_CONTRACT_UNVERIFIED';
  if(paidPaths.has(path))return 'HUBMODEL_WALLET_UNVERIFIED';

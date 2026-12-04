@@ -540,7 +540,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,internalTeam=fals
      const input=await readJson();if(internalTeam&&input.provider!=='hubmodel')return fail(422,'KEY_PROVIDER_UNSUPPORTED');
      const key=await keyPools.add(keyOnboardingInput(internalTeam?{...input,group:'video',provider:'hubmodel',dailyLimit:null}:input));
      let connection=null;
-     if(!input.group&&key.provider==='hubmodel'){
+     if(!internalTeam&&!input.group&&key.provider==='hubmodel'){
        try{connection=await keyConnection.test({keyId:key.id});}
        catch(e){connection={state:'unavailable',errorCode:e.code||'KEY_CHECK_UNAVAILABLE',matchingVideoModels:[]};}
      }

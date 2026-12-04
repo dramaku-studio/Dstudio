@@ -16,6 +16,7 @@ test('team dashboard rejects legacy writes, other providers and paid operations 
  const call=async(path,method='GET',body)=>{const r=await fetch(base+path,{method,headers:{origin:base,cookie,'content-type':'application/json','x-dramasaku-csrf':csrf},body:body?JSON.stringify(body):undefined});return{status:r.status,data:await r.json()};};
  assert.equal((await call('/api/hubmodel/wallet')).status,401);
  const r=await fetch(base+'/api/login',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({token:'team-fixture-admin-only-123456'})});cookie=r.headers.get('set-cookie').split(';')[0];csrf=(await r.json()).csrf;
+ for(const path of ['/api/credits/me','/api/credits/prices','/api/video-control'])assert.equal((await call(path)).data.error,'LEGACY_ADMIN_ACTION_RETIRED');
  const session=await call('/api/session');assert.equal(session.data.internalTeam,true);assert.equal(session.data.creditEnabled,false);
  const html=await (await fetch(base)).text();assert.match(html,/data-team-dashboard="true"/);
  const script=await (await fetch(base+'/credits.js',{headers:{cookie}})).text();assert.match(script,/api\/hubmodel\/wallet/);assert.doesNotMatch(script,/api\/credits\/fund/);
