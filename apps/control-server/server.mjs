@@ -1,3 +1,4 @@
+import {hubmodelWalletStatus,teamMutationError,retiredVideoModels} from './internal-team.mjs';
 import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
 import {runWorkflowLlm} from './workflow-llm.mjs';
@@ -35,7 +36,12 @@ import {importImage} from './image-import.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,internalTeam=false,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,videoEnabled=false,videoCapabilityVerified=false,readOnlyEnabled=false,videoFetchImpl=fetch,videoMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,publicOrigin=null,managedVideo=false,channelFetch=videoFetchImpl,channelMediaHosts={}}={}){
+ if(internalTeam){
+  videoEnabled=false;videoCapabilityVerified=false;ttsEnabled=false;ttsCapabilityVerified=false;readOnlyEnabled=false;
+  const deny=async()=>{throw Object.assign(Error('HUBMODEL_WALLET_UNVERIFIED'),{code:'HUBMODEL_WALLET_UNVERIFIED',status:409});};
+  channelFetch=deny;videoFetchImpl=deny;ttsFetchImpl=deny;workflowLlmFetchImpl=deny;imageFetchImpl=deny;
+ }
  if(!['127.0.0.1','::1'].includes(host))throw Error('Local operator console refuses public bind');
  if(typeof adminToken!=='string'||adminToken.length<20)throw Error('Set DRAMASAKU_LOCAL_ADMIN_TOKEN (20+ chars); not committed to repository');
  let external=null;
@@ -110,16 +116,17 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  const previz=createPrevizService({workspace,workflow});
  let edits=Promise.resolve();const edit=fn=>{const p=edits.then(fn);edits=p.catch(()=>{});return p;};
  const currentProject=async()=>(await workspace.read())?.projectId||null;
- const inspectInput=async input=>{for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
+ const inspectInput=async input=>{if(internalTeam&&retiredVideoModels.has(input?.model))throw Object.assign(Error('MODEL_RETIRED'),{code:'MODEL_RETIRED',status:422});for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
  // Katalog video + shortInfo per model (dukungan + harga, Bahasa Indonesia)
  // untuk dropdown Buat Video. shortInfo dihitung server dari profil +
  // tabel harga terverifikasi; model tanpa tarif terverifikasi tidak
  // mendapat shortInfo (UI menyembunyikan baris info bila <2 model aktif).
- const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.map(m=>{const s=modelShortInfo(m);return s?{...m,shortInfo:s}:m;})};};
+ const catalogWithShortInfo=()=>{const c=videoCatalog();return {...c,models:c.models.filter(m=>!internalTeam||!retiredVideoModels.has(m.id)).map(m=>{const s=internalTeam?`${m.label||m.name||m.id} — Tarif dan batas kontrak belum terverifikasi; Generate terkunci.`:modelShortInfo(m);return s?{...m,shortInfo:s}:m;})};};
  const motion=createMotionService({videoEngine,seedance,currentProject,catalog:catalogWithShortInfo});
  async function videoStatus(owner,member=false){
     const data=await videoEngine.list(owner),policy=videoEngine.control();
     const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
+    if(internalTeam)return {...data,...visibility,catalogModels:data.availableModels.filter(id=>!retiredVideoModels.has(id)),availableModels:[],enabled:false,paidBlockReason:'HUBMODEL_WALLET_UNVERIFIED',wallet:hubmodelWalletStatus(),serverPolling:false};
     if(!managedVideo)return {...data,...visibility,catalogModels:data.availableModels,serverPolling:true};
     const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=(videoEngine.minEstimate(r.id)??r.quote))
       .sort((a,b)=>a.priority-b.priority);
@@ -178,7 +185,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      const arr=[];let size=0;for await(const c of req){size+=c.length;if(size>maxBytes)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});arr.push(c);}
      try {return JSON.parse(Buffer.concat(arr).toString('utf8'));}catch{throw Object.assign(Error('BAD_JSON'),{status:400});}
    };
-   if(req.method==='GET'&&p==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8',...security});res.end(await readFile(join(dir,'ui.html')));return;}
+   if(req.method==='GET'&&p==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8',...security});const html=await readFile(join(dir,'ui.html'),'utf8');res.end(internalTeam?html.replace('<body','<body data-team-dashboard="true"'):html);return;}
    if(req.method==='GET'&&p==='/dramasaku-logo.png'){res.writeHead(200,{'content-type':'image/png',...security});res.end(await readFile(resolve(dir,'../web/public/dramasaku-logo.png')));return;}
    if(req.method==='GET'&&p==='/app.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...security});res.end(await readFile(join(dir,'app.css')));return;}
    if(req.method==='GET'&&p==='/i18n.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'i18n.js')));return;}
@@ -191,7 +198,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
    if(req.method==='GET'&&/^\/workflow-core\/(index|profile|intent|camera|image|motion)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(resolve(dir,'../../packages/workflow/src',p.split('/').at(-1))));return;}
    const s=session(req);
-   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,creditEnabled:!!credits,role:s?'admin':null,interfaceMode:s?'admin':null,csrf:s?.csrf??null,offlineOnly:!videoEnabled&&!ttsEnabled});
+   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,creditEnabled:internalTeam?false:!!credits,internalTeam,role:s?'admin':null,interfaceMode:s?'admin':null,csrf:s?.csrf??null,offlineOnly:!videoEnabled&&!ttsEnabled});
    if(req.method==='POST'&&p==='/api/login'){
      if(publicRequest&&(!password||!await password.configured()))return fail(403,'PUBLIC_PASSWORD_SETUP_REQUIRED');
      const body=await readJson();
@@ -209,11 +216,15 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    // (Dramasaku satu operator; tidak ada peran admin/user terpisah).
    if(req.method==='GET'&&p==='/admin-keys.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'admin-keys.js')));return;}
    if(req.method==='GET'&&p==='/provider-cards.mjs'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'provider-cards.mjs')));return;}
-   if(req.method==='GET'&&p==='/credits.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'credits.js')));return;}
+   if(req.method==='GET'&&p==='/credits.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,internalTeam?'team-dashboard.js':'credits.js')));return;}
    if(req.method==='GET'&&p==='/video-control-client.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-control-client.js')));return;}
    if(req.method==='GET'&&p==='/video-gate-panel.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-gate-panel.js')));return;}
    if(req.method==='POST'||req.method==='DELETE'||req.method==='PATCH'){
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
+   }
+   if(internalTeam){
+    const error=teamMutationError(req.method,p);if(error)return fail(409,error);
+    if(req.method==='GET'&&p==='/api/hubmodel/wallet')return send(200,hubmodelWalletStatus());
    }
    if(req.method==='POST'&&p==='/api/team/password'){
      if(!password)return fail(409,'TEAM_LOGIN_DISABLED');
@@ -411,7 +422,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      const input=await readJson(90_000);if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['project','replace','expectedCurrentInputHash'].includes(k)))return fail(422,'PROJECT_IMPORT_INVALID');
      const imported=await edit(()=>workspace.importPortable(input.project,{replace:input.replace===true,expectedCurrentInputHash:input.expectedCurrentInputHash??null}));return send(200,{workspace:imported});
    }
-   if(req.method==='GET'&&p==='/api/image/status'){const st=await studioCapabilities.status({service:'image'});const live=st.configured&&st.state==='connected'&&st.models.length>0;return send(200,{liveAvailable:live,configured:st.configured,provider:st.provider,models:st.models,paidCalls:!!(managedVideo&&live),reason:live?'':st.configured?'IMAGE_MODEL_NOT_AVAILABLE':'IMAGE_NO_ACTIVE_KEY'});}
+   if(req.method==='GET'&&p==='/api/image/status'){const st=await studioCapabilities.status({service:'image'});const live=st.configured&&st.state==='connected'&&st.models.length>0;return send(200,{liveAvailable:!internalTeam&&live,configured:st.configured,provider:st.provider,models:st.models,paidCalls:!!(!internalTeam&&managedVideo&&live),reason:internalTeam?'HUBMODEL_WALLET_UNVERIFIED':live?'':st.configured?'IMAGE_MODEL_NOT_AVAILABLE':'IMAGE_NO_ACTIVE_KEY'});}
    if(req.method==='POST'&&p==='/api/images/generate'){
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');
      const body=await readJson(16000);
@@ -451,7 +462,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/api/project-package/export'){let skipped=0;const data=await edit(()=>packages.export({onMissingDrafts:n=>{skipped=n;}}));const body=JSON.stringify(data);res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename=dramasaku-project.studio.json','x-skipped-video-drafts':String(skipped),'content-length':Buffer.byteLength(body),...security});res.end(body);return;}
    if(req.method==='POST'&&p==='/api/project-package/preview')return send(200,packages.preview(await readJson(95_000_000)));
    if(req.method==='POST'&&p==='/api/project-package/import'){const input=await readJson(95_000_000);return send(200,await edit(()=>packages.import(input)));}
-   if(req.method==='GET'&&p==='/api/studio/status'){const img=await studioCapabilities.status({service:'image'}).catch(()=>null);return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:videoEnabled&&videoCapabilityVerified,paidTtsEnabled:false,paidImageEnabled:!!(img&&img.configured&&img.state==='connected'&&img.models.length),readOnlyVideo:readOnlyEnabled,modelCount:videoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});}
+   if(req.method==='GET'&&p==='/api/studio/status'){const img=await studioCapabilities.status({service:'image'}).catch(()=>null);return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:videoEnabled&&videoCapabilityVerified,paidTtsEnabled:false,paidImageEnabled:!!(!internalTeam&&img&&img.configured&&img.state==='connected'&&img.models.length),readOnlyVideo:readOnlyEnabled,modelCount:videoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});}
    if(req.method==='GET'&&p==='/api/video/status')return send(200,await videoStatus());
    if(req.method==='POST'&&p==='/api/video/import')return send(201,{job:await videoEngine.importTask(await readJson(3000),await currentProject())});
    if(req.method==='POST'&&p==='/api/video/submit'){const body=await readJson(100000);await inspectInput(body?.input);return send(201,{job:await videoEngine.submit(body,await currentProject())});}
@@ -515,7 +526,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    }
    if(req.method==='GET'&&p==='/api/key-pools')return send(200,await keyPools.list());
    if(req.method==='POST'&&p==='/api/key-pools'){
-     const input=await readJson(),key=await keyPools.add(keyOnboardingInput(input));
+     const input=await readJson();if(internalTeam&&input.provider!=='hubmodel')return fail(422,'KEY_PROVIDER_UNSUPPORTED');
+     const key=await keyPools.add(keyOnboardingInput(internalTeam?{...input,group:'video',provider:'hubmodel',dailyLimit:null}:input));
      let connection=null;
      if(!input.group&&key.provider==='hubmodel'){
        try{connection=await keyConnection.test({keyId:key.id});}
@@ -537,7 +549,11 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='POST'&&p==='/api/key-pools/preview'){
       const {group,provider}=await readJson();return send(200,await keyPools.preview(group,provider));
    }
-   if(req.method==='POST'&&p==='/api/key-pools/update')return send(200,{key:await keyPools.update(await readJson())});
+   if(req.method==='POST'&&p==='/api/key-pools/update'){
+    const body=await readJson();
+    if(internalTeam){const key=(await keyPools.list()).pools.flatMap(p=>p.keys).find(k=>k.id===body.id);if(key&&key.provider!=='hubmodel')return fail(422,'KEY_PROVIDER_UNSUPPORTED');}
+    return send(200,{key:await keyPools.update(body)});
+   }
    if(req.method==='DELETE'&&/^\/api\/key-pools\/[a-f0-9]{24}$/.test(p))return send(200,await keyPools.remove(p.split('/')[3]));
    if(req.method==='GET'&&p==='/api/keys')return send(200,{slots:await vault.list(),usage:'encrypted-local-only; actual paid integrations disabled'});
    if(req.method==='POST'&&p==='/api/keys'){
@@ -605,5 +621,5 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  }};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- try{const port=Number(process.env.PORT||4184);const app=createLocalConsole({port});await app.listen();console.log(`Dramasaku offline operator console: http://127.0.0.1:${port} (local only; paid APIs disabled)`);}catch(e){console.error(`Cannot start local console: ${e.message}`);process.exitCode=1;}
+ try{const port=Number(process.env.PORT||4184);const app=createLocalConsole({port,internalTeam:true});await app.listen();console.log(`Dramasaku offline operator console: http://127.0.0.1:${port} (local only; paid APIs disabled)`);}catch(e){console.error(`Cannot start local console: ${e.message}`);process.exitCode=1;}
 }

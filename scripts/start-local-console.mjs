@@ -30,16 +30,16 @@ const options=consoleOptions();
 // Bentuk payload referensi video: validasi di awal (nilai env yang tidak
 // dikenal menggagalkan start dengan pesan jelas) dan catat untuk log.
 const payloadShape=resolveVideoPayloadShape();
-const app=createLocalConsole({...options,port,teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json')});
+const app=createLocalConsole({...options,port,internalTeam:true,teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json')});
 await app.listen();
 console.log('\nDRAMASAKU LOCAL OPERATOR CONSOLE (DEVELOPMENT ONLY)');
 console.log(`Open: http://127.0.0.1:${port}`);
 console.log('Masuk dengan password tim. Password awal 654321 berlaku sampai diganti di Pengaturan.');
 console.log('Never share the token or API keys in chat, screenshots, or GitHub.');
 if(process.platform==='win32')console.warn('Windows: review NTFS permissions on .local-private (this console only binds to localhost).');
-console.log('Hubmodel: '+(options.videoEnabled?'LIVE OPT-IN — route, saldo, key dan consent tetap wajib':'OFFLINE — generate terkunci'));
+console.log('Hubmodel: katalog tersedia; Generate terkunci sampai dompet dan tarif resmi terverifikasi.');
 console.log('Payload referensi video: '+payloadShape);
-console.log('Routing per-key: Hubmodel saja');
+console.log('Dashboard Admin internal: Hubmodel saja; tanpa alokasi atau top-up internal.');
 if(options.publicOrigin)console.log('Public origin: '+options.publicOrigin+' (password tim harus sudah diganti melalui localhost)');
 console.log('Voice TTS: DISABLED — local release lock');
 console.log('Publishing remains disabled. Use Ctrl+C to stop.\n');

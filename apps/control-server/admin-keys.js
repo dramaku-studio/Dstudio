@@ -87,7 +87,7 @@ async function renderKeyPools(){
   actions.append(pill,toggle,remove);card.append(info,actions);target.append(card);
  }
  keyFormState();window.DramasakuLang?.apply();
- refreshVideoControl();
+ if(typeof teamDashboard!=='function'||!teamDashboard())refreshVideoControl();
 }
 function keyFormState(){
  const group=$('pool-group').value,providers=$('pool-provider');
@@ -194,6 +194,7 @@ function loadVideoControl(){
  return videoControlLoadPromise;
 }
 async function loadVideoControlSnapshot() {
+  if(typeof teamDashboard==='function'&&teamDashboard())return;
   // Router B Fase 1 (B1): sisa anggaran tampil-saja dari lot — sinkronkan dulu
   // supaya angka yang tampil tidak basi. Best-effort: kalau sinkron gagal,
   // tampilkan nilai tersimpan seperti sebelumnya.
@@ -350,6 +351,7 @@ function routeBodyFromSnapshot(provider, modelsOverride) {
   };
 }
 async function refreshProviderCards(){
+ if(typeof teamDashboard==='function'&&teamDashboard())return;
  const root=$("provider-cards");
  if(!root||!controlSnapshot)return;
  try{

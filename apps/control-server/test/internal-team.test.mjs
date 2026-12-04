@@ -1,0 +1,32 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {randomBytes} from 'node:crypto';
+import {createLocalConsole} from '../server.mjs';import {hubmodelWalletStatus,retiredVideoModels} from '../internal-team.mjs';
+test('wallet unknown is null, not zero, has no fabricated timestamp or authorization',()=>{
+ const w=hubmodelWalletStatus();assert.equal(w.balance,null);assert.equal(w.checkedAt,null);assert.equal(w.source,null);assert.equal(w.currency,'CNY');assert.equal(w.paidDispatchAllowed,false);
+});
+test('normal startup mandates internal team policy, not preview guard',async()=>{
+ const start=await readFile(new URL('../../../scripts/start-local-console.mjs',import.meta.url),'utf8');assert.match(start,/internalTeam:true/);assert.doesNotMatch(start,/stage1/);
+});
+test('team dashboard rejects legacy writes, other providers and paid operations even with enabled flags',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'dstudio-team-'));let paid=0;
+ const model='seedance2.5-S（全参考）',retired=[...retiredVideoModels][0];
+ const app=createLocalConsole({port:48000+Math.floor(Math.random()*4000),internalTeam:true,managedVideo:true,videoEnabled:true,videoCapabilityVerified:true,ttsEnabled:true,readOnlyEnabled:true,adminToken:'team-fixture-admin-only-123456',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'secrets.enc'),keyTestFetchImpl:async()=>Response.json({data:[{id:model},{id:retired}]}),channelFetch:async()=>{paid++;throw Error('NOT_ALLOWED');},videoFetchImpl:async()=>{paid++;throw Error('NOT_ALLOWED');},imageFetchImpl:async()=>{paid++;throw Error('NOT_ALLOWED');}});
+ await app.listen();t.after(async()=>{await new Promise(r=>app.server.close(r));await app.videoEngine.close();await rm(root,{recursive:true,force:true});});
+ const base=`http://127.0.0.1:${app.server.address().port}`;let cookie='',csrf='';
+ const call=async(path,method='GET',body)=>{const r=await fetch(base+path,{method,headers:{origin:base,cookie,'content-type':'application/json','x-dramasaku-csrf':csrf},body:body?JSON.stringify(body):undefined});return{status:r.status,data:await r.json()};};
+ assert.equal((await call('/api/hubmodel/wallet')).status,401);
+ const r=await fetch(base+'/api/login',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({token:'team-fixture-admin-only-123456'})});cookie=r.headers.get('set-cookie').split(';')[0];csrf=(await r.json()).csrf;
+ const session=await call('/api/session');assert.equal(session.data.internalTeam,true);assert.equal(session.data.creditEnabled,false);
+ const html=await (await fetch(base)).text();assert.match(html,/data-team-dashboard="true"/);
+ const script=await (await fetch(base+'/credits.js',{headers:{cookie}})).text();assert.match(script,/api\/hubmodel\/wallet/);assert.doesNotMatch(script,/api\/credits\/fund/);
+ for(const path of ['/api/video/submit','/api/motion/generate','/api/images/generate','/api/tts/generate','/api/workflow/dispatch','/api/workflow/analyse']){const out=await call(path,'POST',{});assert.equal(out.status,409);assert.equal(out.data.error,'HUBMODEL_WALLET_UNVERIFIED');}
+ for(const path of ['/api/video/preview','/api/motion/preview'])assert.equal((await call(path,'POST',{})).data.error,'HUBMODEL_CONTRACT_UNVERIFIED');
+ for(const path of ['/api/credits/fund','/api/credits/request','/api/credits/lot','/api/credits/settle','/api/credits/sync-route-credit','/api/video-control','/api/video-control/reconcile','/api/key-pools/policy','/api/keys'])assert.equal((await call(path,'POST',{})).data.error,'LEGACY_ADMIN_ACTION_RETIRED');
+ for(const provider of ['other','888api','aiide'])assert.equal((await call('/api/key-pools','POST',{group:'video',provider,label:'Wrong provider',secret:'dummy-value-not-credential'})).status,422);
+ assert.equal((await call('/api/key-pools','POST',{group:'video',provider:'hubmodel',label:'Hubmodel fixture',secret:'dummy-hubmodel-not-credential'})).status,201);
+ const status=(await call('/api/video/status')).data;assert.deepEqual(status.catalogModels,[model]);assert.deepEqual(status.availableModels,[]);assert.equal(status.enabled,false);
+ const catalog=(await call('/api/video/catalog')).data;assert.ok(!catalog.models.some(m=>m.id===retired));assert.ok(catalog.models.every(m=>!m.shortInfo.includes('Rp')&&m.shortInfo.includes('belum terverifikasi')));
+ assert.equal((await call('/api/video/drafts','POST',{model:retired})).data.error,'MODEL_RETIRED');
+ assert.equal((await call('/api/hubmodel/wallet')).data.balance,null);assert.equal((await call('/api/health')).data.paidCallsEnabled,false);assert.equal(paid,0);
+ assert.deepEqual((await call('/api/video/status')).data.jobs,[]);
+});

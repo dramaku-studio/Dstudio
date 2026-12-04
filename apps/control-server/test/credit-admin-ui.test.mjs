@@ -42,7 +42,7 @@ test('ui.html: semua elemen panel Provider & Kredit ada',()=>{
  assert.doesNotMatch(app,/'wallet':\[/,'pageMeta tidak boleh lagi punya halaman wallet');
  assert.match(app,/'credit-admin':\['Pengelolaan Kredit'/);
  assert.match(app,/window\.dramasakuCredits\?\.session\(session\)/);
- assert.match(serverSrc,/creditEnabled:!!credits,role:s\?'admin':null,interfaceMode:s\?'admin':null/);
+ assert.match(serverSrc,/creditEnabled:internalTeam\?false:!!credits,internalTeam,role:s\?'admin':null,interfaceMode:s\?'admin':null/);
  assert.doesNotMatch(ui,/aiide|Aragi/i,'ui.html tidak boleh membawa nama AIIDE/Aragi');
 });
 

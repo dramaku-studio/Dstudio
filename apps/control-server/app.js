@@ -1,4 +1,5 @@
 let csrf=null;
+const teamDashboard=()=>document.body?.dataset?.teamDashboard==='true';
 const sdLiveBase=()=>'/api/video';const $=id=>document.getElementById(id);
 const stages={idle:'Belum dimulai',awaiting_approval:'Menunggu persetujuan',awaiting_take_review:'Rencana disetujui',ready_to_export:'Hasil ditinjau',ready_to_render:'Siap diproses',ready_to_publish_dry_run:'Video contoh tersedia',completed_dry_run:'Simulasi selesai'};
 const notify=(s)=>{$('status').textContent=s;if(!$('auth').hidden)$('auth-message').textContent=s;};
@@ -342,6 +343,7 @@ function sdRenderAssets(){
 }
 function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!(live.managed||live.autoActivation)||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
+ if(live?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')return 'Saldo dompet Hubmodel belum terverifikasi. Model katalog dapat dipilih; Generate tetap terkunci.';
  if(live?.activationState==='catalog_not_supported')return 'Key terhubung, tetapi model akun belum memiliki profil request yang didukung engine. Generate tetap terkunci; lihat daftar model melalui Periksa Koneksi.';
  if(!live?.enabled)return live?.autoActivation?'Engine belum siap ('+live.activationState+'). Tambahkan key Video Hubmodel yang valid dan memiliki model video. Uji Mode Lokal tetap tersedia.':'Mode offline: generate berbayar OFF.';
  if(!live?.configured)return 'Akun Hubmodel belum terhubung. Periksa Kunci API sebelum membuat video.';
@@ -612,6 +614,7 @@ const pageMeta={
  'workflow':['Alur Produksi','Ikuti tahap pembuatan karya.'],
  'approvals':['Review Karya','Tinjau hasil sebelum melanjutkan.'],
  'history':['Riwayat Karya','Lihat aktivitas dan draf terbaru.'],
+ 'team-dashboard':['Dashboard Admin','Hubmodel · Status akun dan kesiapan Studio.'],
  'credentials':['Pengaturan Kunci API','Kelola layanan AI untuk tim.'],
  'provider-credit':['Provider & Kredit','Route, kartu provider, dan rekonsiliasi.'],
  'engine-readiness':['Kesiapan Engine','Status gerbang generate untuk semua jalur.'],
@@ -621,6 +624,7 @@ const pageMeta={
  'help':['Panduan & Ketentuan','Pelajari cara menggunakan Dramasaku.']
 };
 function navigate(view){
+ if(teamDashboard()&&['provider-credit','credit-admin','wallet'].includes(view))view='team-dashboard';
  if(!pageMeta[view])view='overview';
  for(const el of document.querySelectorAll('.view-section'))el.classList.toggle('is-active',el.id===view);
  for(const link of document.querySelectorAll('.sidebar nav [data-view]')){

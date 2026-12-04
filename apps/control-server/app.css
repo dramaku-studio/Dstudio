@@ -217,3 +217,6 @@ body.signed-out main{max-width:680px;margin:auto}
 .video-gate-reason{font-size:12px;color:#fca5a5;margin:12px 0 0;overflow-wrap:anywhere}
 .video-gate-reason.ok{color:#3eaf7c}
 .qc-pending{color:#fca5a5}
+
+.team-only{display:none}body[data-team-dashboard="true"] nav .team-only,body[data-team-dashboard="true"] .team-only.is-active{display:block}body[data-team-dashboard="true"] .team-only.view-section:not(.is-active){display:none}body[data-team-dashboard="true"] :is([data-view="provider-credit"],[data-view="credit-admin"],[data-view="wallet"],#provider-credit,#credit-admin,#wallet,#credit-balance-link,#pool-advanced,#quick-choice,.legacy-provider-option,#credentials .key-manager-panel:not(:has(#keypool-form))){display:none!important}
+body[data-team-dashboard="true"] #keypool-form{display:block!important}

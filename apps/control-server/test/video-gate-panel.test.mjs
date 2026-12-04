@@ -363,3 +363,11 @@ test('redesain sidebar Tugas 2: registry panels + register()',async()=>{
  assert.notEqual(panel.evaluation.estimate,111);assert.equal(panel.blocked,true);assert.equal(pending.length,2);
  pending[1].resolve({...GOOD_PREVIEW,estimate:222,input:pending[1].i});await tick();assert.equal(panel.evaluation.estimate,222);panel.destroy();
  });
+
+test('team mode reports unverified wallet without offline activation advice or false catalog failure',()=>{
+ const {sandbox}=buildSandbox();const data=goodData();
+ data.status={...GOOD_STATUS,enabled:false,availableModels:[],catalogModels:GOOD_STATUS.availableModels,paidBlockReason:'HUBMODEL_WALLET_UNVERIFIED'};
+ const ev=sandbox.dramasakuVideoGatePanel.evaluate(GOOD_INPUT,data,{});
+ assert.equal(ev.blocked,true);assert.match(ev.checks[0].reason,/belum terverifikasi/);
+ assert.equal(ev.checks[0].fix.view,'team-dashboard');assert.equal(ev.checks.find(c=>c.id==='key').state,'pass');
+});

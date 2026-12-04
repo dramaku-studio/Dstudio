@@ -61,6 +61,7 @@
   const fixView=(view)=>({view,label:txt('Perbaiki','Fix')});
   // 1. Sesi & mode — konsol aktif + profil terverifikasi.
   if(!status)push('session','pending',txt('Memuat status video…','Loading video status…'));
+  else if(status.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('session','fail',txt('Saldo dompet dan tarif Hubmodel belum terverifikasi. Generate terkunci.','Hubmodel wallet and pricing are unverified. Generate is locked.'),fixView('team-dashboard'));
   else if(!status.enabled)push('session','fail',msg('VIDEO_VIDEO_DISABLED'),fixView('provider-credit'));
   else if(!(status.capabilityVerified||status.credentialVerified))push('session','fail',msg('VIDEO_MODEL_PROFILE_UNVERIFIED'),fixView('provider-credit'));
   else push('session','pass','');
@@ -68,10 +69,11 @@
   if(!status)push('key','pending',txt('Memuat status video…','Loading video status…'));
   else if(!status.configured)push('key','fail',msg('VIDEO_NO_ACTIVE_KEY'),fixView('credentials'));
   else if(!model)push('key','fail',txt('Pilih model video.','Choose a video model.'),{focus:'model',label:txt('Perbaiki','Fix')});
-  else if(!(status.availableModels||[]).includes(model))push('key','fail',msg('VIDEO_MODEL_NOT_AVAILABLE'),fixView('credentials'));
+  else if(!(status.catalogModels||status.availableModels||[]).includes(model))push('key','fail',msg('VIDEO_MODEL_NOT_AVAILABLE'),fixView('credentials'));
   else push('key','pass','');
   // 3. Route & slot — route aktif + mode cocok + slot tersedia (< 2 job).
-  if(!control||!status)push('route','pending',txt('Memuat route…','Loading route…'));
+  if(status?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('route','pending',txt('Hubmodel · menunggu kontrak resmi.','Hubmodel · awaiting verified contract.'),fixView('team-dashboard'));
+  else if(!control||!status)push('route','pending',txt('Memuat route…','Loading route…'));
   else if(!route||!route.enabled)push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
   else if(control.mode==='manual'&&control.manual&&control.manual!=='hubmodel')push('route','fail',msg('VIDEO_ROUTE_DISABLED'),fixView('provider-credit'));
   else if(openCount>=2)push('route','fail',msg('VIDEO_ACCOUNT_FULL'),fixView('history'));
@@ -80,6 +82,7 @@
   //    previewError di sini adalah kode prepare() (cek 4/5 tabel server).
   const previewCode=previewError?(previewError.code||previewError.message||''):'';
   if(data.inputError)push('input','fail',data.inputError,{focus:'prompt',label:txt('Perbaiki','Fix')});
+  else if(previewCode==='HUBMODEL_CONTRACT_UNVERIFIED')push('input','pending',txt('Batas model dan estimasi menunggu kontrak resmi.','Model limits and estimate await verified contract.'),fixView('team-dashboard'));
   else if(previewCode==='VIDEO_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE')push('input','pass','');
   else if(previewCode)push('input','fail',msg(previewCode),
     ['VIDEO_MODEL_NOT_AVAILABLE','VIDEO_MODEL_NOT_DOCUMENTED','VIDEO_NO_ROUTE'].includes(previewCode)?fixView('credentials'):{focus:'prompt',label:txt('Perbaiki','Fix')});
@@ -94,7 +97,8 @@
   else push('references','pass','');
   // 6. Harga & saldo — estimasi ≤ plafon; kredit route ≥ estimasi;
   //    saldo operator ≥ estimasi (dua kantong).
-  if(!preview)push('price','pending',txt('Menunggu estimasi…','Waiting for estimate…'));
+  if(status?.paidBlockReason==='HUBMODEL_WALLET_UNVERIFIED')push('price','fail',txt('Saldo dan tarif CNY belum terverifikasi.','CNY wallet and pricing are unverified.'),fixView('team-dashboard'));
+  else if(!preview)push('price','pending',txt('Menunggu estimasi…','Waiting for estimate…'));
   else{
    const quote=preview.estimate??preview.quote;
    if(quote==null)push('price','fail',msg('VIDEO_BUDGET_REQUIRED'),fixView('provider-credit'));
@@ -166,6 +170,7 @@
    return state.status;
   };
   const getControl=async()=>{
+   if(document.body?.dataset?.teamDashboard==='true')return null;
    if(typeof options.getControl==='function'){
     const v=await options.getControl();if(v){state.control=v;return v;}
    }
@@ -174,6 +179,7 @@
    return state.control;
   };
   const getBalance=async()=>{
+   if(document.body?.dataset?.teamDashboard==='true')return null;
    if(typeof options.getBalance==='function'){
     const v=await options.getBalance();if(v){state.balance=v;return v;}
    }
