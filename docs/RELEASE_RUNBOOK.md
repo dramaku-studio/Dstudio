@@ -32,13 +32,13 @@ Buat matriks bukti per exact ID, dengan sumber, tanggal pemeriksaan, reviewer da
 
 Status saat dokumen dibuat: kontrak wallet, tarif dan API paid belum lengkap; billing CNY baru belum selesai. NO-GO paid.
 
-## 3. Satu VPS untuk dua engine — desain, belum diterapkan
+## 3. VPS khusus Dramasaku — desain, belum diterapkan
 
-Dua engine boleh berbagi host hanya setelah kapasitas dan isolasi terbukti. Dokumen ini tidak mengizinkan perubahan engine Aragi.
+Keputusan terbaru Mas: VPS ini khusus Dramasaku. Aragi berada di infrastruktur terpisah dan tidak termasuk pekerjaan deploy ini. Tim Mas menarik source dari Git dan menjalankan deployment; agent tidak melakukan deploy.
 
-- Pisahkan service/container, identitas OS, direktori release/data, vault, session, database, port, hostname Access, log dan backup. Jangan berbagi key, ledger atau file SQLite. Satu proses writer per database; kunci startup mencegah instance kedua pada data yang sama.
+- Gunakan service/container dan identitas OS khusus Dramasaku; pisahkan direktori release/data, vault, session, database, port, hostname Access, log dan backup dari aplikasi lain. Jangan berbagi key, ledger atau file SQLite. Satu proses writer per database; kunci startup mencegah instance kedua pada data yang sama.
 - Dramasaku saat ini menerima loopback `127.0.0.1`/`::1`, port internal 4184. Pertahankan loopback. Private container bind membutuhkan review dukungan aplikasi tersendiri; jangan membuka `0.0.0.0` atau port aplikasi ke internet.
-- Operator menetapkan budget CPU/RAM/disk/IO per engine, batas worker/FFmpeg dan concurrency, serta rotasi log. Ukur idle dan peak dengan fixture dua engine ekuivalen di lingkungan uji; jangan melakukan load test pada Aragi aktif.
+- Operator menetapkan budget CPU/RAM/disk/IO untuk Dramasaku, batas worker/FFmpeg dan concurrency, serta rotasi log. Ukur idle dan peak dengan fixture Dramasaku di lingkungan uji; jangan melakukan load test pada Aragi aktif.
 - Usulan acceptance kapasitas: beban target tim selama 30 menit tanpa OOM/restart/DB lock, RAM dan disk punya headroom minimal 30%, health p95 di bawah 1 detik. Angka ini target uji, bukan klaim VPS sudah cukup. Ukuran VPS dipilih dari hasil ukur, volume aset, retensi, backup dan bandwidth; belum ada rekomendasi ukuran pasti.
 - Alarm: health gagal, disk/headroom rendah, lock DB, job stuck/unknown, asset recovery gagal, quote/wallet stale, dan mismatch settlement. Log tidak boleh memuat auth header, key, session cookie atau payload sensitif.
 
@@ -57,7 +57,7 @@ Referensi resmi untuk desain Access/Tunnel (dibaca 4 Desember 2026):
 
 ## 5. Backup dan rollback
 
-Operator dan Mas menyepakati RPO/RTO sebelum staging tim. Ambil backup konsisten database lewat mekanisme DB/snapshot terkoordinasi, termasuk WAL bila relevan; jangan menyalin file SQLite aktif secara sembarang. Sertakan manifest versi/skema, aset dan metadata job yang dibutuhkan, serta referensi secret version tanpa nilai secret. Enkripsi backup, pisahkan tujuan penyimpanan dan izin kedua engine, tetapkan retensi serta uji restore ke sandbox.
+Operator dan Mas menyepakati RPO/RTO sebelum staging tim. Ambil backup konsisten database lewat mekanisme DB/snapshot terkoordinasi, termasuk WAL bila relevan; jangan menyalin file SQLite aktif secara sembarang. Sertakan manifest versi/skema, aset dan metadata job yang dibutuhkan, serta referensi secret version tanpa nilai secret. Enkripsi backup, pisahkan tujuan penyimpanan dan izin Dramasaku, tetapkan retensi serta uji restore ke sandbox.
 
 Sebelum rilis: simpan SHA sebelumnya, manifest dependency, skema/migrasi, backup teruji dan rencana kompatibilitas rollback. Jangan drop tabel/riwayat. Migrasi irreversible atau downgrade belum diuji adalah NO-GO.
 
